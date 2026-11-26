@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>movie — Precision Next-Watch Recommendation Engine</title>
+  <meta name="description" content="Find your exact next movie to watch. Rate films you have seen, pick what you loved about them, filter by actors, directors, composers, ratings, genres, and moods, and get fine-tuned recommendations across thousands of movies.">
+  <meta property="og:title" content="movie — Precision Next-Watch Recommendation Engine">
+  <meta property="og:description" content="Multi-signal cinema recommendation engine with thousands of real films, aspect-weighted ratings, creative crew matching, and explainable next-watch picks.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#0e0d0b">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23151310'/%3E%3Crect x='10' y='14' width='44' height='36' rx='5' fill='none' stroke='%23e09f3e' stroke-width='3'/%3E%3Cpath d='M27 24l14 8-14 8V24z' fill='%23f5efe6'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+  <div class="film-grain" aria-hidden="true"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <a href="#discover" class="wordmark-link" id="brand-home">
+          <h1 class="wordmark">movie</h1>
+        </a>
+        <span class="brand-sep" aria-hidden="true"></span>
+        <span class="brand-meta" id="catalog-meta">Loading cinema archive…</span>
+      </div>
+
+      <!-- Universal Instant Search -->
+      <div class="omni-search-wrap" id="omni-search-wrap">
+        <svg class="search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <circle cx="9" cy="9" r="6"/><path d="M13.8 13.8L17.5 17.5" stroke-linecap="round"/>
+        </svg>
+        <input type="search" id="omni-search" class="omni-input" placeholder="Search films, directors, actors, composers, studios…" autocomplete="off" aria-label="Search movies, directors, actors, composers, or studios">
+        <kbd class="kbd-hint" aria-hidden="true">/</kbd>
+        <div class="omni-dropdown" id="omni-dropdown" hidden></div>
+      </div>
+
+      <nav class="nav-tabs" id="nav-tabs" aria-label="Primary sections">
+        <button type="button" class="nav-tab active" data-view="discover">Next Watch</button>
+        <button type="button" class="nav-tab" data-view="profile">My Ratings <span class="tab-count" id="nav-seen-count">0</span></button>
+        <button type="button" class="nav-tab" data-view="watchlist">Watchlist <span class="tab-count" id="nav-wl-count">0</span></button>
+        <button type="button" class="nav-tab" data-view="browse">Browse</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Loading Overlay -->
+  <div class="boot-loader" id="boot-loader" role="status" aria-live="polite">
+    <div class="boot-spinner"></div>
+    <p id="boot-loader-text">Loading cinema database…</p>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="app-shell" id="app-shell">
+    <!-- ==================== VIEW 1: NEXT WATCH (DISCOVER) ==================== -->
+    <section class="view active" id="view-discover" aria-label="Movie recommendations">
+      <div class="discover-layout">
+        <!-- Mobile Filter Trigger Bar -->
+        <div class="mobile-filter-bar">
+          <button type="button" class="btn btn-subtle" id="btn-mobile-filters">
+            <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5h14M6 10h8M8.5 15h3" stroke-linecap="round"/></svg>
+            <span>Fine-Tune Filters</span>
+            <span class="badge-dot" id="mobile-filter-badge" hidden></span>
+          </button>
+          <span class="mobile-match-count" id="mobile-match-count"></span>
+        </div>
+
+        <!-- Left Sticky Fine-Tuning Console -->
+        <aside class="filter-rail" id="filter-rail" aria-label="Recommendation filters and fine-tuning">
+          <div class="rail-header">
+            <div>
+              <h2 class="rail-title">Fine-Tune</h2>
+              <p class="rail-sub" id="rail-active-summary">All criteria open</p>
+            </div>
+            <div class="rail-head-actions">
+              <button type="button" class="text-btn" id="btn-reset-filters">Reset</button>
+              <button type="button" class="icon-close mobile-only" id="btn-close-rail" aria-label="Close filters">×</button>
+            </div>
+          </div>
+
+          <div class="rail-scroll">
+            <!-- 1. Looking for similar to (Seed Movies) -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <label class="fg-label" for="seed-input">Looking for something like…</label>
+              </div>
+              <div class="typeahead-box">
+                <input type="search" id="seed-input" class="field-input" placeholder="Add reference movie (e.g. Knives Out, Dune)" autocomplete="off">
+                <div class="typeahead-menu" id="seed-menu" hidden></div>
+              </div>
+              <div class="token-list" id="seed-tokens"></div>
+            </div>
+
+            <!-- 2. People & Studios (Directors, Actors, Composers, Writers, Studios) -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <label class="fg-label" for="people-input">Directors, Actors, Composers &amp; Studios</label>
+              </div>
+              <div class="typeahead-box">
+                <input type="search" id="people-input" class="field-input" placeholder="Nolan, Emma Stone, Hans Zimmer, A24…" autocomplete="off">
+                <div class="typeahead-menu" id="people-menu" hidden></div>
+              </div>
+              <div class="token-list" id="people-tokens"></div>
+            </div>
+
+            <!-- 3. Genres (Tri-state: Neutral -> Include -> Exclude) -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <span class="fg-label">Genres</span>
+                <span class="fg-hint">1× include · 2× exclude</span>
+              </div>
+              <div class="chip-grid" id="genre-chips"></div>
+            </div>
+
+            <!-- 4. Mood & Atmosphere -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <span class="fg-label">Mood &amp; Vibe</span>
+              </div>
+              <div class="chip-grid" id="mood-chips"></div>
+            </div>
+
+            <!-- 5. Desired Craft Aspects -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <span class="fg-label">Prioritize Craft</span>
+                <span class="fg-hint">What matters tonight</span>
+              </div>
+              <div class="chip-grid compact" id="aspect-chips"></div>
+            </div>
+
+            <!-- 6. Rating & Content Rating -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <label class="fg-label" for="min-rating-slider">Minimum IMDb Rating</label>
+                <span class="mono-val" id="min-rating-val">Any</span>
+              </div>
+              <input type="range" id="min-rating-slider" class="range-input" min="0" max="8.5" step="0.5" value="0">
+
+              <div class="fg-head sub-head">
+                <span class="fg-label">Content Rating (MPAA)</span>
+              </div>
+              <div class="seg-row" id="mpaa-chips">
+                <button type="button" class="pill-btn" data-mpaa="G">G</button>
+                <button type="button" class="pill-btn" data-mpaa="PG">PG</button>
+                <button type="button" class="pill-btn" data-mpaa="PG-13">PG-13</button>
+                <button type="button" class="pill-btn" data-mpaa="R">R</button>
+                <button type="button" class="pill-btn" data-mpaa="NR">NR</button>
+              </div>
+            </div>
+
+            <!-- 7. Release Era, Runtime & Language -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <span class="fg-label">Release Era</span>
+                <span class="mono-val" id="era-val">1920 – 2026</span>
+              </div>
+              <div class="era-presets" id="era-presets">
+                <button type="button" class="mini-pill active" data-era="1920,2026">All</button>
+                <button type="button" class="mini-pill" data-era="2020,2026">2020s</button>
+                <button type="button" class="mini-pill" data-era="2010,2019">2010s</button>
+                <button type="button" class="mini-pill" data-era="2000,2009">2000s</button>
+                <button type="button" class="mini-pill" data-era="1990,1999">90s</button>
+                <button type="button" class="mini-pill" data-era="1920,1989">Classic</button>
+              </div>
+              <div class="year-pair">
+                <input type="number" id="year-min" class="field-input small-num" min="1920" max="2026" value="1920" aria-label="Minimum release year">
+                <span class="year-dash">to</span>
+                <input type="number" id="year-max" class="field-input small-num" min="1920" max="2026" value="2026" aria-label="Maximum release year">
+              </div>
+
+              <div class="fg-head sub-head">
+                <span class="fg-label">Runtime</span>
+              </div>
+              <div class="seg-row" id="runtime-seg">
+                <button type="button" class="pill-btn active" data-rt="any">Any</button>
+                <button type="button" class="pill-btn" data-rt="short">&lt;100m</button>
+                <button type="button" class="pill-btn" data-rt="standard">100–135m</button>
+                <button type="button" class="pill-btn" data-rt="epic">135m+</button>
+              </div>
+
+              <div class="fg-head sub-head">
+                <label class="fg-label" for="lang-select">Language</label>
+              </div>
+              <select id="lang-select" class="field-select">
+                <option value="any">All Languages</option>
+                <option value="en">English Only</option>
+                <option value="intl">International (Non-English)</option>
+                <option value="ko">Korean</option>
+                <option value="ja">Japanese</option>
+                <option value="fr">French</option>
+                <option value="es">Spanish</option>
+                <option value="it">Italian</option>
+                <option value="de">German</option>
+                <option value="hi">Hindi</option>
+              </select>
+            </div>
+
+            <!-- 8. Discovery Dial & Watchlist-Only Switch -->
+            <div class="filter-group">
+              <div class="fg-head">
+                <label class="fg-label" for="discovery-slider">Discovery Dial</label>
+                <span class="mono-val" id="discovery-val">Balanced</span>
+              </div>
+              <input type="range" id="discovery-slider" class="range-input" min="0" max="100" step="5" value="45">
+              <div class="dial-labels">
+                <span>Crowd-Pleasers</span>
+                <span>Hidden Gems</span>
+              </div>
+
+              <label class="switch-row" for="toggle-wl-only">
+                <span>Only pick from my Watchlist</span>
+                <span class="switch">
+                  <input type="checkbox" id="toggle-wl-only">
+                  <span class="switch-track"></span>
+                </span>
+              </label>
+              <label class="switch-row" for="toggle-include-seen">
+                <span>Include movies I've already seen</span>
+                <span class="switch">
+                  <input type="checkbox" id="toggle-include-seen">
+                  <span class="switch-track"></span>
+                </span>
+              </label>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Main Recommendation Stage -->
+        <div class="rec-stage" id="rec-stage">
+          <!-- Calibration Prompt (shown smoothly when user has rated < 3 films) -->
+          <section class="calibration-bar" id="calibration-bar" aria-label="Quick taste calibration">
+            <div class="cal-head">
+              <div>
+                <h2 class="cal-title">Calibrate your taste in 10 seconds</h2>
+                <p class="cal-sub">Tap stars on a few movies you've seen (or click a film to tell us <em>what</em> you loved about it). Every click re-ranks the entire archive live.</p>
+              </div>
+              <button type="button" class="text-btn" id="btn-hide-cal">Hide</button>
+            </div>
+            <div class="cal-strip" id="cal-strip"></div>
+          </section>
+
+          <!-- #1 Top Pick Spotlight -->
+          <section class="spotlight-wrap" id="spotlight-wrap" aria-label="Top recommended movie"></section>
+
+          <!-- Results Toolbar -->
+          <div class="results-bar">
+            <div class="results-meta">
+              <h2 class="section-heading" id="results-heading">Recommended For You</h2>
+              <span class="results-stats" id="results-stats"></span>
+            </div>
+            <div class="results-actions">
+              <button type="button" class="btn btn-subtle btn-sm" id="btn-surprise-pick" title="Pick a strong wild-card match from your top 20">
+                Surprise Pick
+              </button>
+            </div>
+          </div>
+
+          <!-- Ranked Movie Grid (#2+) -->
+          <div class="movie-grid" id="rec-grid"></div>
+          <div class="grid-footer" id="rec-more-wrap" hidden>
+            <button type="button" class="btn btn-subtle" id="btn-rec-more">Load More Matches</button>
+          </div>
+          <div class="empty-state" id="rec-empty" hidden>
+            <h3>No films match all of those constraints</h3>
+            <p>Try widening the release era, lowering the minimum IMDb rating, or clearing an excluded genre or person filter.</p>
+            <button type="button" class="btn btn-primary" id="btn-empty-reset">Reset All Filters</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: MY RATINGS & CINEMA DNA ==================== -->
+    <section class="view" id="view-profile" aria-label="My watched movies and taste DNA" hidden>
+      <div class="page-wrap">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">My Cinema DNA &amp; Seen Films</h2>
+            <p class="page-sub">Rate movies you've watched and tag what made them work — the engine uses every rating and aspect to pinpoint your next watch.</p>
+          </div>
+          <div class="page-actions">
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-export-profile">Export JSON</button>
+            <label class="btn btn-subtle btn-sm" for="input-import-profile">Import JSON<input type="file" id="input-import-profile" accept="application/json" hidden></label>
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-clear-dismissed">Restore Dismissed</button>
+          </div>
+        </div>
+
+        <!-- Add a movie you've seen right from here -->
+        <div class="profile-log-bar">
+          <div class="typeahead-box grow">
+            <input type="search" id="profile-add-input" class="field-input lg" placeholder="Log a movie you've seen to rate it (e.g. Interstellar, Parasite, Whiplash)…" autocomplete="off">
+            <div class="typeahead-menu" id="profile-add-menu" hidden></div>
+          </div>
+        </div>
+
+        <!-- Learned Taste DNA Panel -->
+        <div class="dna-panel" id="dna-panel"></div>
+
+        <!-- Watched Movies Grid -->
+        <div class="section-bar">
+          <h3 class="section-heading">Your Rated Films</h3>
+          <select id="profile-sort" class="field-select compact-select" aria-label="Sort watched films">
+            <option value="recent">Recently Logged</option>
+            <option value="rating-desc">Highest Rated First</option>
+            <option value="rating-asc">Lowest Rated First</option>
+            <option value="title">Alphabetical</option>
+          </select>
+        </div>
+        <div class="seen-list" id="seen-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: WATCHLIST ==================== -->
+    <section class="view" id="view-watchlist" aria-label="My watchlist" hidden>
+      <div class="page-wrap">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">Want to See</h2>
+            <p class="page-sub">Movies saved here gently guide your taste profile — or let the engine rank your Watchlist to pick the best one for tonight.</p>
+          </div>
+          <div class="page-actions">
+            <button type="button" class="btn btn-primary" id="btn-rank-watchlist">Pick Best From Watchlist Tonight</button>
+          </div>
+        </div>
+        <div class="movie-grid" id="watchlist-grid"></div>
+        <div class="empty-state" id="watchlist-empty" hidden>
+          <h3>Your Watchlist is empty</h3>
+          <p>Click <strong>+ Watchlist</strong> on any movie to save films you want to see later.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: BROWSE ARCHIVE ==================== -->
+    <section class="view" id="view-browse" aria-label="Browse complete film archive" hidden>
+      <div class="page-wrap">
+        <div class="page-head">
+          <div>
+            <h2 class="page-title">Explore Cinema Archive</h2>
+            <p class="page-sub" id="browse-sub">Browse, search, and log films across decades of world cinema.</p>
+          </div>
+        </div>
+
+        <div class="browse-controls">
+          <input type="search" id="browse-search" class="field-input grow" placeholder="Filter catalog by title, director, actor, composer, or studio…">
+          <select id="browse-genre" class="field-select compact-select" aria-label="Filter by genre">
+            <option value="">All Genres</option>
+          </select>
+          <select id="browse-sort" class="field-select compact-select" aria-label="Sort archive">
+            <option value="acclaim">Most Acclaimed</option>
+            <option value="imdb">Highest IMDb Rating</option>
+            <option value="votes">Most Popular</option>
+            <option value="newest">Newest Releases</option>
+            <option value="gems">Top Hidden Gems</option>
+            <option value="short">Shortest Runtime</option>
+          </select>
+        </div>
+
+        <div class="movie-grid" id="browse-grid"></div>
+        <div class="grid-footer" id="browse-more-wrap" hidden>
+          <button type="button" class="btn btn-subtle" id="btn-browse-more">Load More Films</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MOVIE DETAIL MODAL ==================== -->
+  <div class="modal-backdrop" id="detail-modal" role="dialog" aria-modal="true" aria-labelledby="dm-title" hidden>
+    <div class="detail-shell">
+      <button type="button" class="modal-close" id="dm-close" aria-label="Close movie details">×</button>
+      <div class="detail-scroll" id="dm-content"></div>
+    </div>
+  </div>
+
+  <!-- ==================== QUICK RATE & ASPECTS MODAL ==================== -->
+  <div class="modal-backdrop" id="rate-modal" role="dialog" aria-modal="true" aria-labelledby="rm-title" hidden>
+    <div class="rate-shell">
+      <button type="button" class="modal-close" id="rm-close" aria-label="Close rating dialog">×</button>
+      <div class="rate-head">
+        <img id="rm-poster" class="rate-poster" src="" alt="">
+        <div>
+          <span class="eyebrow">Log &amp; Rate Film</span>
+          <h2 class="rate-title" id="rm-title">Movie Title</h2>
+          <p class="rate-meta" id="rm-meta">Year · Director</p>
+        </div>
+      </div>
+
+      <div class="rate-section">
+        <div class="rate-label-row">
+          <span class="fg-label">Your Rating</span>
+          <strong class="rate-score-readout" id="rm-score-readout">4.5 ★</strong>
+        </div>
+        <div class="star-picker" id="rm-stars" role="radiogroup" aria-label="Star rating"></div>
+      </div>
+
+      <div class="rate-section">
+        <div class="rate-label-row">
+          <span class="fg-label">What stood out to you?</span>
+          <span class="fg-hint">1× loved · 2× disliked · 3× clear</span>
+        </div>
+        <div class="aspect-picker" id="rm-aspects"></div>
+      </div>
+
+      <div class="rate-section">
+        <label class="fg-label" for="rm-note">Quick Note (optional)</label>
+        <input type="text" id="rm-note" class="field-input" maxlength="200" placeholder="e.g. Incredible ending & Zimmer score">
+      </div>
+
+      <div class="rate-actions">
+        <button type="button" class="btn btn-primary" id="rm-save">Save &amp; Update Recommendations</button>
+        <button type="button" class="btn btn-ghost danger" id="rm-remove" hidden>Remove From Seen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast feedback -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/store.js?v=1"></script>
+  <script src="js/recommender.js?v=1"></script>
+  <script src="js/app.js?v=1"></script>
+</body>
+</html>
