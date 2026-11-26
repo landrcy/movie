@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
 """
-MOVIE — High-Signal Cinema Catalog Compiler
-===========================================
-Merges official live IMDb feature film records & ratings, TMDB metadata/keywords/posters/backdrops,
-composers & cinematographers (bloc_10k), MPAA ratings (mpaa_7k + imdb_top1k), Metacritic scores,
-and major 2024–2026 theatrical hits (via IMDb suggestion + Wikipedia REST summaries) into a
-compact, string-interned static database at data/movies.json (~4,500–5,200 films, ~2.8–3.5 MB).
+MOVIE — Unified Movies & TV Shows High-Signal Catalog Compiler (v2)
+===================================================================
+Compiles ~7,000+ real feature films (1920–2026, including 600+ recent 2024–2026 releases)
+AND ~1,500+ real TV series & miniseries (1955–2026) into a compact string-interned static
+database at data/movies.json (~6.5 MB uncompressed, ~1.9 MB gzipped).
+
+Data sources:
+- Live 2026 IMDb datasets (title.basics, title.ratings, title.crew, title.episode, name.basics)
+- TMDB+IMDb feature metadata/keywords/posters/backdrops (henry_tmdb_imdb.csv)
+- Composers & Cinematographers (bloc_10k.csv), MPAA & Metacritic (mpaa_7k.csv, imdb_top1k.csv)
+- TVMaze full catalog index (networks/streamers, status, summaries, runtimes, posters)
+- IMDb suggestion API (high-res 2:3 posters + lead cast) & Wikipedia REST summaries
 """
+
 import collections
 import concurrent.futures
 import csv
 import gzip
+import html as html_lib
 import json
 import math
 import os
@@ -35,6 +43,7 @@ LEGENDARY_COMPOSERS = {
     "jerry goldsmith", "dario marianelli", "nicholas britell", "daniel pemberton",
     "mica levi", "disasterpeace", "kyle dixon", "michael stein", "yann tiersen",
     "gustavo santaolalla", "hildur guðnadóttir", "emile mosseri", "angelo badalamenti",
+    "bear mccreary", "cristobal tapia de veer", "jeff russo", "mac quayle", "dave porter",
 }
 
 LEGENDARY_DOPS = {
@@ -53,6 +62,63 @@ PRESTIGE_STUDIOS = {
     "focus features", "annapurna pictures", "plan b entertainment", "syncopy", "laika",
     "cartoon saloon", "miramax", "blumhouse productions", "monkeypaw productions",
     "lucasfilm ltd.", "marvel studios", "dc films", "dreamworks animation", "walt disney animation studios",
+    "hbo", "hbo max", "fx", "apple tv+", "apple tv", "amc", "bbc one", "bbc two", "showtime",
+}
+
+TV_NETWORK_NORMALIZE = {
+    "apple tv": "Apple TV+",
+    "apple tv+": "Apple TV+",
+    "hbo": "HBO",
+    "hbo max": "HBO",
+    "max": "HBO",
+    "netflix": "Netflix",
+    "amazon prime video": "Prime Video",
+    "prime video": "Prime Video",
+    "fx": "FX",
+    "fxx": "FX",
+    "fx on hulu": "FX",
+    "hulu": "Hulu",
+    "amc": "AMC",
+    "amc+": "AMC",
+    "disney+": "Disney+",
+    "paramount+": "Paramount+",
+    "peacock": "Peacock",
+    "showtime": "Showtime",
+    "starz": "Starz",
+    "bbc one": "BBC",
+    "bbc two": "BBC",
+    "bbc three": "BBC",
+    "bbc": "BBC",
+    "adult swim": "Adult Swim",
+    "comedy central": "Comedy Central",
+    "cartoon network": "Cartoon Network",
+    "nbc": "NBC",
+    "cbs": "CBS",
+    "abc": "ABC",
+    "fox": "FOX",
+    "the cw": "The CW",
+    "syfy": "Syfy",
+    "usa network": "USA Network",
+    "tnt": "TNT",
+    "channel 4": "Channel 4",
+    "itv": "ITV",
+    "itv1": "ITV",
+    "sky atlantic": "Sky Atlantic",
+    "crunchyroll": "Crunchyroll",
+    "tokyo mx": "Anime",
+    "tv tokyo": "Anime",
+    "fuji tv": "Anime",
+    "mbs": "Anime",
+    "nhk": "NHK",
+    "tvn": "tvN",
+}
+
+LANG_NAME_TO_ISO = {
+    "english": "en", "korean": "ko", "japanese": "ja", "french": "fr", "spanish": "es",
+    "italian": "it", "german": "de", "hindi": "hi", "chinese": "zh", "mandarin": "zh",
+    "cantonese": "cn", "russian": "ru", "swedish": "sv", "danish": "da", "portuguese": "pt",
+    "polish": "pl", "persian": "fa", "turkish": "tr", "thai": "th", "norwegian": "no",
+    "dutch": "nl", "finnish": "fi", "arabic": "ar", "hebrew": "he", "icelandic": "is",
 }
 
 STOPWORDS = {
@@ -73,6 +139,8 @@ STOPWORDS = {
     "tries", "trying", "try", "turns", "turn", "soon", "however", "though", "until",
     "set", "based", "american", "british", "released", "produced", "follows", "following",
     "discovers", "discover", "begins", "named", "called", "himself", "herself", "themselves",
+    "series", "television", "show", "season", "seasons", "episode", "episodes", "created",
+    "drama", "comedy", "premiered", "aired", "network", "streaming", "miniseries",
 }
 
 MOOD_SLUGS = [
@@ -83,9 +151,11 @@ MOOD_SLUGS = [
 GENRE_CANON = {
     "Sci-Fi": "Science Fiction",
     "Science Fiction": "Science Fiction",
+    "Science-Fiction": "Science Fiction",
     "Action": "Action",
     "Adventure": "Adventure",
     "Animation": "Animation",
+    "Anime": "Animation",
     "Comedy": "Comedy",
     "Crime": "Crime",
     "Documentary": "Documentary",
@@ -102,25 +172,36 @@ GENRE_CANON = {
     "War": "War",
     "Western": "Western",
     "Biography": "History",
+    "Supernatural": "Fantasy",
+    "Espionage": "Thriller",
+    "Legal": "Drama",
+    "Medical": "Drama",
 }
 
+EXCLUDED_TV_GENRES = {"Talk-Show", "News", "Game-Show", "Reality-TV", "Adult"}
+
+# Balanced calibration starters: iconic movies + recent hits + iconic TV shows!
 STARTER_TCONSTS = [
     "tt0816692",  # Interstellar
+    "tt0903747",  # Breaking Bad (TV)
     "tt6751668",  # Parasite
+    "tt11280740", # Severance (TV)
     "tt0468569",  # The Dark Knight
+    "tt11126994", # Arcane (TV)
+    "tt15239678", # Dune: Part Two
+    "tt4574334",  # Stranger Things (TV)
     "tt0245429",  # Spirited Away
+    "tt7660850",  # Succession (TV)
     "tt8946378",  # Knives Out
+    "tt14452776", # The Bear (TV)
+    "tt31193180", # Sinners (2025)
     "tt6710474",  # Everything Everywhere All at Once
     "tt2582802",  # Whiplash
-    "tt2278388",  # The Grand Budapest Hotel
+    "tt7366338",  # Chernobyl (Miniseries)
     "tt4633694",  # Spider-Man: Into the Spider-Verse
+    "tt2560140",  # Attack on Titan (TV)
     "tt5052448",  # Get Out
-    "tt15239678", # Dune: Part Two
     "tt0111161",  # The Shawshank Redemption
-    "tt3783958",  # La La Land
-    "tt0829482",  # Superbad
-    "tt2543164",  # Arrival
-    "tt15398776", # Oppenheimer
 ]
 
 
@@ -132,7 +213,7 @@ def clean_mpaa(raw: str) -> str:
     s = (raw or "").strip().upper()
     if s in ("G", "PG", "PG-13", "R", "NC-17"):
         return s
-    if s in ("U", "ALL"):
+    if s in ("U", "ALL", "TV-G", "TV-Y", "TV-Y7"):
         return "G"
     if s in ("UA", "U/A", "GP", "TV-PG", "APPROVED", "PASSED"):
         return "PG"
@@ -141,6 +222,15 @@ def clean_mpaa(raw: str) -> str:
     if s in ("15", "16", "18", "A", "TV-MA", "X", "M", "M/PG"):
         return "R"
     return "NR"
+
+
+def strip_html(s: str) -> str:
+    if not s:
+        return ""
+    txt = re.sub(r"<[^>]+>", " ", s)
+    txt = html_lib.unescape(txt)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    return txt
 
 
 def split_csv_list(s: str, limit: int = 10) -> list[str]:
@@ -161,59 +251,139 @@ def split_csv_list(s: str, limit: int = 10) -> list[str]:
     return out
 
 
-def fetch_recent_enrichment(item):
-    """Fetch official IMDb poster + cast + Wikipedia synopsis/director for major 2024–2026 hits."""
-    tc, title, yr, rt, genres, ir, iv = item
+def ensure_tvmaze_cache() -> dict[str, dict]:
+    """Download & cache the full TVMaze show index keyed by IMDb tconst (~10-15s, reused on reruns)."""
+    cache_path = os.path.join(RAW_DIR, "tvmaze_by_imdb.json")
+    if os.path.exists(cache_path) and os.path.getsize(cache_path) > 500_000:
+        with open(cache_path, encoding="utf-8") as f:
+            return json.load(f)
+
+    print("    Fetching TVMaze global TV show index (pages 0..385)...")
+    by_imdb = {}
+
+    def fetch_page(p: int):
+        url = f"https://api.tvmaze.com/shows?page={p}"
+        for attempt in range(3):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "LandrcyMovieHub/2.0"})
+                with urllib.request.urlopen(req, timeout=14) as r:
+                    return json.loads(r.read().decode("utf-8", errors="ignore"))
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return None
+                time.sleep(0.5 * (attempt + 1))
+            except Exception:
+                time.sleep(0.5 * (attempt + 1))
+        return []
+
+    pages = list(range(0, 390))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+        for res in ex.map(fetch_page, pages):
+            if not res:
+                continue
+            for row in res:
+                tc = ((row.get("externals") or {}).get("imdb") or "").strip()
+                if not tc or not tc.startswith("tt"):
+                    continue
+                net_obj = row.get("network") or row.get("webChannel") or {}
+                net_raw = (net_obj.get("name") or "").strip()
+                net = TV_NETWORK_NORMALIZE.get(net_raw.lower(), net_raw)
+                img_obj = row.get("image") or {}
+                poster = img_obj.get("medium") or img_obj.get("original") or ""
+                rt = row.get("averageRuntime") or row.get("runtime") or 0
+                status = (row.get("status") or "").strip()
+                lang_raw = (row.get("language") or "English").strip().lower()
+                lang = LANG_NAME_TO_ISO.get(lang_raw, "en")
+                summary = strip_html(row.get("summary") or "")
+                genres = row.get("genres") or []
+                by_imdb[tc] = {
+                    "net": net,
+                    "poster": poster,
+                    "rt": int(rt) if rt else 0,
+                    "status": status,
+                    "lang": lang,
+                    "summary": summary[:420],
+                    "genres": genres,
+                }
+
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(by_imdb, f, separators=(",", ":"), ensure_ascii=False)
+    print(f"    Cached {len(by_imdb):,} TVMaze shows keyed by IMDb ID!")
+    return by_imdb
+
+
+def fetch_imdb_poster_cast(tc: str) -> tuple[str, list[str]]:
+    """Fetch crisp official IMDb 2:3 poster + top cast from IMDb suggestion API."""
     poster = ""
     cast = []
-    overview = ""
-    directors = []
-    try:
-        u = f"https://v3.sg.media-imdb.com/suggestion/t/{tc}.json"
-        req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            d = json.loads(r.read().decode("utf-8", errors="ignore"))
-        for row in d.get("d", []):
-            if row.get("id") == tc or not poster:
-                iu = (row.get("i") or {}).get("imageUrl", "")
-                if iu:
-                    # Use clean IMDb CDN resized poster (~380px wide) so thumbnails load fast!
-                    poster = re.sub(r"\._V1_.*\.jpg$", "._V1_QL75_UX380_.jpg", iu)
-                if row.get("s"):
-                    cast = [x.strip() for x in row["s"].split(",") if x.strip()][:6]
-                if row.get("id") == tc:
-                    break
-    except Exception:
-        pass
+    for attempt in range(2):
+        try:
+            u = f"https://v3.sg.media-imdb.com/suggestion/t/{tc}.json"
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                d = json.loads(r.read().decode("utf-8", errors="ignore"))
+            for row in d.get("d", []):
+                if row.get("id") == tc or not poster:
+                    iu = (row.get("i") or {}).get("imageUrl", "")
+                    if iu:
+                        poster = re.sub(r"\._V1_.*\.jpg$", "._V1_QL75_UX380_.jpg", iu)
+                    if row.get("s"):
+                        cast = [x.strip() for x in row["s"].split(",") if x.strip()][:6]
+                    if row.get("id") == tc:
+                        break
+            break
+        except Exception:
+            time.sleep(0.25)
+    return poster, cast
 
-    # Try Wikipedia REST summary for clean plot overview & director name
-    wiki_slugs = [
-        f"{title.replace(' ', '_')}_({yr}_film)",
-        f"{title.replace(' ', '_')}_(film)",
-        title.replace(" ", "_"),
-    ]
-    for slug in wiki_slugs:
+
+def fetch_wikipedia_summary(title: str, yr: int, is_tv: bool = False) -> tuple[str, list[str]]:
+    """Fetch clean Wikipedia lead overview + director/creator if present."""
+    clean_t = title.replace(" ", "_")
+    if is_tv:
+        slugs = [
+            f"{clean_t}_(TV_series)",
+            f"{clean_t}_({yr}_TV_series)",
+            f"{clean_t}_(miniseries)",
+            clean_t,
+        ]
+    else:
+        slugs = [
+            f"{clean_t}_({yr}_film)",
+            f"{clean_t}_(film)",
+            clean_t,
+        ]
+    for slug in slugs:
         try:
             u = "https://en.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(slug, safe="()_")
-            req = urllib.request.Request(u, headers={"User-Agent": "LandrcyMovieRecommender/1.0"})
+            req = urllib.request.Request(u, headers={"User-Agent": "LandrcyMovieRecommender/2.0"})
             with urllib.request.urlopen(req, timeout=7) as r:
                 w = json.loads(r.read().decode("utf-8", errors="ignore"))
+            if w.get("type") == "disambiguation":
+                continue
             ext = (w.get("extract") or "").strip()
-            if ext and ("film" in ext.lower() or "movie" in ext.lower() or str(yr) in ext):
-                overview = ext[:460]
-                # Extract "directed by <Name>" cleanly
+            low = ext.lower()
+            if not ext or len(ext) < 40:
+                continue
+            if is_tv:
+                if not any(k in low for k in ("series", "television", "miniseries", "sitcom", "anime", "show", str(yr))):
+                    continue
+                creators = []
+                m = re.search(r"created by ([A-Z][a-zA-ZÀ-ÿ'.\-]+(?: [A-Z][a-zA-ZÀ-ÿ'.\-]+){1,2})", ext)
+                if m:
+                    creators = [m.group(1).strip(" .,")]
+                return ext[:420], creators
+            else:
+                if not any(k in low for k in ("film", "movie", "directed by", str(yr))):
+                    continue
+                directors = []
                 m = re.search(r"directed by ([A-Z][a-zA-ZÀ-ÿ'.\-]+(?: [A-Z][a-zA-ZÀ-ÿ'.\-]+){1,2})", ext)
                 if m:
                     directors = [m.group(1).strip(" .,")]
-                break
+                return ext[:420], directors
         except Exception:
             continue
-
-    return {
-        "tc": tc, "title": title, "year": yr, "runtime": rt, "genres": genres,
-        "ir": ir, "iv": iv, "poster": poster, "cast": cast,
-        "overview": overview, "directors": directors
-    }
+    return "", []
 
 
 def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[list[int], list[str]]:
@@ -221,13 +391,14 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
     Compute 12-dimension craft & feel scores (0..100):
     [0:story, 1:twists, 2:acting, 3:directing, 4:visuals, 5:score,
      6:tension, 7:humor, 8:emotion, 9:world, 10:vibe, 11:dialogue]
-    plus curated mood tags from MOOD_SLUGS.
+    plus curated mood tags from MOOD_SLUGS. Works cleanly for both Movies and TV Shows!
     """
     gset = set(m["genres"])
     kw_blob = (" ".join(m["keywords"]) + " " + m["overview"] + " " + m["tagline"]).lower()
     ir = m["ir"]
     mc = m["mc"]
     rt = m["runtime"]
+    is_tv = bool(m.get("tv"))
     st_low = {s.lower() for s in m["studios"]}
     cp_low = {c.lower() for c in m["composers"]}
     dp_low = {d.lower() for d in m["dops"]}
@@ -239,7 +410,7 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
     mc_bonus = max(0.0, (mc - 68) * 0.45) if mc else 0.0
 
     # 0: Story & Plot
-    story = 32 + qual_base + mc_bonus * 0.6 + (12 if "Drama" in gset or "Mystery" in gset else 0) + min(18, kw_hits(
+    story = 32 + qual_base + mc_bonus * 0.6 + (12 if "Drama" in gset or "Mystery" in gset else 0) + (6 if is_tv and ir >= 8.0 else 0) + min(18, kw_hits(
         ["novel", "based on", "conspiracy", "investigation", "mystery", "secret", "betrayal", "journalist", "biography", "true story", "crime", "courtroom", "political"]
     ) * 6)
 
@@ -248,16 +419,16 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
         "twist", "time travel", "time loop", "dream", "memory", "amnesia", "hallucination",
         "paradox", "multiverse", "parallel universe", "alternate reality", "simulation",
         "mind", "psychological", "surreal", "nonlinear", "unreliable", "identity", "whodunit",
-        "deception", "con artist", "illusion", "labyrinth", "mystery", "doppelganger", "schizophrenia"
+        "deception", "con artist", "illusion", "labyrinth", "mystery", "doppelganger", "severance", "conspiracy"
     ])
     twists = 14 + (14 if "Mystery" in gset else 0) + (10 if "Science Fiction" in gset else 0) + (8 if "Thriller" in gset else 0) + min(54, twists_hits * 14)
 
     # 2: Acting & Cast
-    acting = 30 + qual_base + mc_bonus * 0.7 + (14 if "Drama" in gset else 0) + (8 if "History" in gset else 0) + min(16, kw_hits(
+    acting = 30 + qual_base + mc_bonus * 0.7 + (14 if "Drama" in gset else 0) + (8 if "History" in gset else 0) + (5 if is_tv and "Drama" in gset else 0) + min(16, kw_hits(
         ["character study", "family", "marriage", "relationship", "portrait", "biopic", "theatre", "actor", "ensemble", "coming of age", "grief", "brother", "father", "mother"]
     ) * 5)
 
-    # 3: Directing (auteur track record + acclaim)
+    # 3: Directing / Showrunning
     d_avg = max((dir_acclaim.get(d, ir) for d in m["directors"]), default=ir)
     directing = 28 + max(0.0, (d_avg - 5.5) * 16.0) + mc_bonus * 0.8 + (8 if any(s in PRESTIGE_STUDIOS for s in st_low) else 0)
 
@@ -279,12 +450,12 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
     tens_hits = kw_hits([
         "heist", "chase", "hostage", "survival", "killer", "murder", "assassin", "spy", "espionage",
         "bomb", "escape", "thriller", "suspense", "kidnapping", "prison", "revenge", "cartel",
-        "cat and mouse", "monster", "alien", "apocalypse", "war", "battle", "sniper", "stalker"
+        "cat and mouse", "monster", "alien", "apocalypse", "war", "battle", "sniper", "stalker", "vampire", "zombie"
     ])
     tension = 18 + (22 if "Thriller" in gset else 0) + (18 if "Action" in gset or "Horror" in gset else 0) + (14 if "Crime" in gset or "War" in gset else 0) + min(34, tens_hits * 8)
 
     # 7: Humor & Wit
-    hum_hits = kw_hits(["comedy", "satire", "parody", "dark comedy", "black comedy", "funny", "hilarious", "witty", "absurd", "slapstick", "buddy", "spoof", "farce", "irony", "deadpan"])
+    hum_hits = kw_hits(["comedy", "satire", "parody", "dark comedy", "black comedy", "funny", "hilarious", "witty", "absurd", "slapstick", "buddy", "spoof", "farce", "irony", "deadpan", "sitcom", "workplace"])
     humor = 12 + (44 if "Comedy" in gset else 0) + (10 if "Animation" in gset or "Family" in gset else 0) + min(34, hum_hits * 11)
 
     # 8: Emotional Depth
@@ -299,9 +470,9 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
     world_hits = kw_hits([
         "space", "planet", "galaxy", "empire", "kingdom", "magic", "wizard", "dragon", "dystopia",
         "post-apocalyptic", "future", "cyberpunk", "alien", "superhero", "mythology", "medieval",
-        "ancient", "time travel", "multiverse", "colony", "steampunk", "historical", "expedition"
+        "ancient", "time travel", "multiverse", "colony", "steampunk", "historical", "expedition", "wasteland", "samurai"
     ])
-    world = 16 + (26 if "Science Fiction" in gset or "Fantasy" in gset else 0) + (16 if "Adventure" in gset or "Animation" in gset else 0) + (10 if rt >= 140 else 0) + min(34, world_hits * 9)
+    world = 16 + (26 if "Science Fiction" in gset or "Fantasy" in gset else 0) + (16 if "Adventure" in gset or "Animation" in gset else 0) + (10 if (not is_tv and rt >= 140) or (is_tv and m.get("seasons", 1) >= 2 and ("Fantasy" in gset or "Science Fiction" in gset)) else 0) + min(34, world_hits * 9)
 
     # 10: Atmosphere & Vibe
     vibe_hits = kw_hits([
@@ -309,10 +480,10 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
         "isolation", "rain", "fog", "lonely", "melancholy", "existential", "cult", "psychological",
         "cyberpunk", "vampire", "ghost", "folk horror", "mystery", "desert", "winter", "night"
     ])
-    vibe = 24 + qual_base * 0.5 + (14 if "Horror" in gset or "Mystery" in gset or "Science Fiction" in gset else 0) + (14 if "a24" in st_low or "studio ghibli" in st_low or "neon" in st_low else 0) + min(32, vibe_hits * 9)
+    vibe = 24 + qual_base * 0.5 + (14 if "Horror" in gset or "Mystery" in gset or "Science Fiction" in gset else 0) + (14 if any(s in {"a24", "studio ghibli", "neon", "hbo", "apple tv+"} for s in st_low) else 0) + min(32, vibe_hits * 9)
 
     # 11: Sharp Dialogue
-    dial_hits = kw_hits(["courtroom", "lawyer", "satire", "witty", "dialogue", "journalist", "writer", "playwright", "theater", "con artist", "politics", "debate", "whodunit", "detective", "dark comedy", "gangster"])
+    dial_hits = kw_hits(["courtroom", "lawyer", "satire", "witty", "dialogue", "journalist", "writer", "playwright", "theater", "con artist", "politics", "debate", "whodunit", "detective", "dark comedy", "gangster", "dynasty", "corporate"])
     dialogue = 22 + qual_base * 0.55 + (14 if "Comedy" in gset or "Crime" in gset or "Mystery" in gset else 0) + min(34, dial_hits * 10)
 
     raw_asp = [story, twists, acting, directing, visuals, score, tension, humor, emotion, world, vibe, dialogue]
@@ -320,9 +491,9 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
 
     # Curated Mood Tags
     moods = []
-    if twists >= 58 or kw_hits(["time travel", "dream", "paradox", "multiverse", "mind", "nonlinear", "simulation", "amnesia"]) >= 1:
+    if twists >= 58 or kw_hits(["time travel", "dream", "paradox", "multiverse", "mind", "nonlinear", "simulation", "amnesia", "severance"]) >= 1:
         moods.append("mind-bending")
-    if (vibe >= 60 and ("Thriller" in gset or "Mystery" in gset or "Drama" in gset or "Horror" in gset)) and "Action" not in gset and rt >= 102:
+    if (vibe >= 60 and ("Thriller" in gset or "Mystery" in gset or "Drama" in gset or "Horror" in gset)) and "Action" not in gset and (rt >= 102 or (is_tv and rt >= 44)):
         moods.append("slow-burn")
     if (humor >= 52 or emotion >= 62) and "Horror" not in gset and ("Comedy" in gset or "Family" in gset or "Animation" in gset or "Romance" in gset or "Music" in gset) and kw_hits(["serial killer", "murder", "torture", "dystopia", "apocalypse"]) == 0:
         moods.append("feel-good")
@@ -330,19 +501,19 @@ def compute_aspects_and_moods(m: dict, dir_acclaim: dict[str, float]) -> tuple[l
         moods.append("adrenaline")
     if ("Crime" in gset or "Horror" in gset or "Thriller" in gset or "War" in gset) and (kw_hits(["noir", "serial killer", "murder", "revenge", "dark", "brutal", "gangster", "cartel", "prison", "bleak", "corruption", "dystopia"]) >= 1 or m["mpaa"] == "R"):
         moods.append("dark-gritty")
-    if humor >= 56 and (dialogue >= 54 or kw_hits(["satire", "dark comedy", "black comedy", "witty", "parody", "con artist", "irony", "deadpan"]) >= 1):
+    if humor >= 56 and (dialogue >= 54 or kw_hits(["satire", "dark comedy", "black comedy", "witty", "parody", "con artist", "irony", "deadpan", "sitcom"]) >= 1):
         moods.append("witty")
     if visuals >= 66 or has_leg_dop or "Animation" in gset:
         moods.append("visual-feast")
     if emotion >= 64 and ("Drama" in gset or "Romance" in gset or "War" in gset or "Animation" in gset) and kw_hits(["grief", "loss", "terminal", "heartbreak", "sacrifice", "love", "death", "father", "mother", "childhood", "holocaust", "tragedy"]) >= 1:
         moods.append("tearjerker")
-    if ("Family" in gset or "Animation" in gset or "Romance" in gset or "Comedy" in gset) and "Horror" not in gset and "Thriller" not in gset and ("studio ghibli" in st_low or "pixar" in st_low or kw_hits(["christmas", "holiday", "cooking", "bakery", "small town", "friendship", "dog", "magic", "summer", "cozy", "charming"]) >= 1):
+    if ("Family" in gset or "Animation" in gset or "Romance" in gset or "Comedy" in gset) and "Horror" not in gset and "Thriller" not in gset and ("studio ghibli" in st_low or "pixar" in st_low or kw_hits(["christmas", "holiday", "cooking", "bakery", "small town", "friendship", "dog", "magic", "summer", "cozy", "charming", "sitcom"]) >= 1):
         moods.append("cozy")
     if "Mystery" in gset and kw_hits(["detective", "whodunit", "murder", "investigation", "clue", "suspect", "mansion", "disappearance", "missing", "conspiracy", "secret"]) >= 1:
         moods.append("whodunit")
     if ("a24" in st_low or "neon" in st_low or "searchlight pictures" in st_low or "fox searchlight pictures" in st_low or (m["lang"] != "en" and ir >= 7.5) or kw_hits(["surreal", "existential", "arthouse", "allegory", "absurd", "poetic", "experimental"]) >= 1) and ir >= 6.8:
         moods.append("arthouse")
-    if (world >= 62 and rt >= 128) or (rt >= 145 and ("Adventure" in gset or "History" in gset or "War" in gset or "Science Fiction" in gset or "Fantasy" in gset)):
+    if (world >= 62 and (rt >= 128 or is_tv)) or ((not is_tv and rt >= 145) and ("Adventure" in gset or "History" in gset or "War" in gset or "Science Fiction" in gset or "Fantasy" in gset)):
         moods.append("epic")
 
     return asp, moods
@@ -352,20 +523,21 @@ def main():
     t0 = time.time()
     os.makedirs(DATA_DIR, exist_ok=True)
 
-    # 1. Load live 2026 IMDb ratings
-    print("1/6 Loading live IMDb ratings...")
+    # 1. Load live 2026 IMDb ratings (down to 2,200 votes for fresh 2026 releases!)
+    print("1/8 Loading live 2026 IMDb ratings...")
     imdb_rat = {}
     with gzip.open(os.path.join(RAW_DIR, "imdb_ratings.tsv.gz"), "rt", encoding="utf-8") as f:
         next(f)
         for line in f:
             tc, rt, nv = line.rstrip("\n").split("\t")
             nv_i = int(nv)
-            if nv_i >= 5000:
+            if nv_i >= 2200:
                 imdb_rat[tc] = (float(rt), nv_i)
 
-    # 2. Load verified IMDb feature films (titleType == 'movie')
-    print("2/6 Scanning verified IMDb feature films...")
+    # 2. Scan IMDb basics for BOTH feature films AND TV series / miniseries
+    print("2/8 Scanning IMDb movies & TV shows (1920–2026)...")
     imdb_movies = {}
+    imdb_shows = {}
     with gzip.open(os.path.join(RAW_DIR, "imdb_basics.tsv.gz"), "rt", encoding="utf-8") as f:
         next(f)
         for line in f:
@@ -373,27 +545,43 @@ def main():
             if len(parts) < 9:
                 continue
             tc, ttype, ptitle, otitle, is_adult, sy, ey, rt_min, genres = parts
-            if ttype != "movie" or is_adult == "1":
-                continue
-            if tc not in imdb_rat:
+            if is_adult == "1" or tc not in imdb_rat:
                 continue
             yr = int(sy) if sy.isdigit() else 0
+            end_yr = int(ey) if ey.isdigit() else 0
             rm = int(rt_min) if rt_min.isdigit() else 0
-            if yr < 1920 or yr > 2026:
-                continue
-            if rm and rm < 58:
-                continue
-            g_list = []
-            if genres and genres != "\\N":
-                for g in genres.split(","):
-                    cg = GENRE_CANON.get(g.strip())
+
+            if ttype == "movie":
+                if yr < 1920 or yr > 2026:
+                    continue
+                if rm and rm < 58:
+                    continue
+                g_list = []
+                if genres and genres != "\\N":
+                    for g in genres.split(","):
+                        cg = GENRE_CANON.get(g.strip())
+                        if cg and cg not in g_list:
+                            g_list.append(cg)
+                imdb_movies[tc] = (ptitle, yr, rm, g_list)
+
+            elif ttype in ("tvSeries", "tvMiniSeries"):
+                if yr < 1955 or yr > 2026:
+                    continue
+                raw_gs = [g.strip() for g in genres.split(",")] if (genres and genres != "\\N") else []
+                ir, iv = imdb_rat[tc]
+                if any(g in EXCLUDED_TV_GENRES for g in raw_gs) and not (ir >= 8.2 and iv >= 45000):
+                    continue
+                g_list = []
+                for g in raw_gs:
+                    cg = GENRE_CANON.get(g)
                     if cg and cg not in g_list:
                         g_list.append(cg)
-            imdb_movies[tc] = (ptitle, yr, rm, g_list)
-    print(f"    Verified IMDb feature films (>=5k votes): {len(imdb_movies):,}")
+                imdb_shows[tc] = (ptitle, yr, end_yr, rm, g_list, 2 if ttype == "tvMiniSeries" else 1)
 
-    # 3. Load Composers & Cinematographers from bloc_10k + MPAA & Metacritic from mpaa_7k & imdb_top1k
-    print("3/6 Loading composers, cinematographers, MPAA ratings & Metacritic scores...")
+    print(f"    IMDb verified movies: {len(imdb_movies):,} | TV shows/miniseries: {len(imdb_shows):,}")
+
+    # 3. Load Composers, Cinematographers, MPAA & Metacritic
+    print("3/8 Loading crew, MPAA ratings & Metacritic scores...")
     crew_by_tc = {}
     with open(os.path.join(RAW_DIR, "bloc_10k.csv"), encoding="utf-8", errors="ignore") as f:
         for row in csv.DictReader(f):
@@ -427,8 +615,8 @@ def main():
                 if mc > 0:
                     meta_lookup[(nt, yr)] = mc
 
-    # 4. Scan henry_tmdb_imdb.csv and select high-signal feature films
-    print("4/6 Filtering high-signal TMDB+IMDb movies...")
+    # 4. Expand rich all-era movies from henry_tmdb_imdb.csv
+    print("4/8 Selecting expanded TMDB+IMDb movies across all eras...")
     best_rows = {}
     with open(os.path.join(RAW_DIR, "henry_tmdb_imdb.csv"), encoding="utf-8", errors="ignore") as f:
         for row in csv.DictReader(f):
@@ -441,12 +629,11 @@ def main():
                 continue
             ir, iv = imdb_rat[tc]
             ptitle, yr, rm, im_genres = imdb_movies[tc]
-            # Curated inclusion criteria: mainstream hits + acclaimed gems + modern 2023+ releases!
             keep = (
-                (iv >= 52000)
-                or (iv >= 18000 and ir >= 7.5)
-                or (iv >= 12000 and ir >= 7.9)
-                or (yr >= 2023 and iv >= 25000)
+                (iv >= 28000)
+                or (iv >= 11000 and ir >= 7.3)
+                or (iv >= 6500 and ir >= 7.8)
+                or (yr >= 2022 and iv >= 11000)
                 or (tc in STARTER_TCONSTS)
             )
             if not keep:
@@ -455,40 +642,225 @@ def main():
             prev = best_rows.get(tc)
             if prev is None or richness > prev[0]:
                 best_rows[tc] = (richness, row)
-
     print(f"    Selected {len(best_rows):,} rich TMDB+IMDb films")
 
-    # 5. Enrich top ~110 major 2024–2026 hits missing from henry_tmdb_imdb.csv!
+    # 5. Select missing 2024–2026 recent movies + ~1,450 top TV shows & miniseries!
     recent_missing = []
     for tc, (ptitle, yr, rm, im_genres) in imdb_movies.items():
         if tc in best_rows:
             continue
         ir, iv = imdb_rat[tc]
-        if yr >= 2024 and iv >= 70000 and ir >= 5.2:
-            recent_missing.append((iv, tc, ptitle, yr, rm, im_genres, ir))
+        keep_recent = (
+            (yr == 2024 and (iv >= 15000 or (iv >= 8500 and ir >= 7.0)))
+            or (yr == 2025 and (iv >= 9000 or (iv >= 5000 and ir >= 6.8)))
+            or (yr == 2026 and (iv >= 3500 or (iv >= 2200 and ir >= 6.4)))
+            or (tc in STARTER_TCONSTS)
+        )
+        if keep_recent and ir >= 4.5:
+            # Boost 2025–2026 prominence so all major new releases make the cut
+            score_sort = iv * (2.6 if yr == 2026 else 1.6 if yr == 2025 else 1.0)
+            recent_missing.append((score_sort, tc, ptitle, yr, rm, im_genres, ir, iv))
     recent_missing.sort(reverse=True)
-    recent_targets = [(tc, ptitle, yr, rm, im_genres, ir, iv) for (iv, tc, ptitle, yr, rm, im_genres, ir) in recent_missing[:110]]
-    print(f"5/6 Enriching {len(recent_targets)} major 2024–2026 releases via IMDb + Wikipedia...")
+    recent_targets = recent_missing[:620]
+
+    show_candidates = []
+    for tc, (ptitle, yr, end_yr, rm, im_genres, tv_kind) in imdb_shows.items():
+        ir, iv = imdb_rat[tc]
+        keep_tv = (
+            (iv >= 26000 and ir >= 6.2)
+            or (iv >= 12000 and ir >= 7.7)
+            or (yr >= 2024 and iv >= 7500 and ir >= 6.2)
+            or (yr >= 2025 and iv >= 4500 and ir >= 6.8)
+            or (yr == 2026 and iv >= 2500 and ir >= 6.4)
+            or (tc in STARTER_TCONSTS)
+        )
+        if keep_tv:
+            score_sort = iv * (2.5 if yr == 2026 else 1.6 if yr == 2025 else 1.25 if yr == 2024 else 1.0)
+            show_candidates.append((score_sort, tc, ptitle, yr, end_yr, rm, im_genres, tv_kind, ir, iv))
+    show_candidates.sort(reverse=True)
+    show_targets = show_candidates[:1450]
+
+    need_crew_tcs = {x[1] for x in recent_targets} | {x[1] for x in show_targets}
+    show_tc_set = {x[1] for x in show_targets}
+    print(f"5/8 Selected {len(recent_targets)} recent 2024–2026 movies & {len(show_targets)} TV shows to enrich!")
+
+    # 6. Scan IMDb episodes (for exact season & episode counts) + IMDb crew + IMDb names + TVMaze index!
+    print("6/8 Loading exact season/episode counts, official IMDb directors/writers & TVMaze show index...")
+    tvmaze_map = ensure_tvmaze_cache()
+
+    ep_counts = collections.Counter()
+    max_seasons = collections.defaultdict(int)
+    with gzip.open(os.path.join(RAW_DIR, "imdb_episodes.tsv.gz"), "rt", encoding="utf-8") as f:
+        next(f)
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 4:
+                continue
+            ptc = parts[1]
+            if ptc not in show_tc_set:
+                continue
+            ep_counts[ptc] += 1
+            if parts[2].isdigit():
+                sn = int(parts[2])
+                if 1 <= sn <= 50 and sn > max_seasons[ptc]:
+                    max_seasons[ptc] = sn
+
+    crew_nconsts = {}
+    needed_nids = set()
+    with gzip.open(os.path.join(RAW_DIR, "imdb_crew.tsv.gz"), "rt", encoding="utf-8") as f:
+        next(f)
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 3 or parts[0] not in need_crew_tcs:
+                continue
+            d_ids = [x for x in parts[1].split(",") if x and x != "\\N"][:2]
+            w_ids = [x for x in parts[2].split(",") if x and x != "\\N"][:3]
+            crew_nconsts[parts[0]] = (d_ids, w_ids)
+            needed_nids.update(d_ids)
+            needed_nids.update(w_ids)
+
+    nid_to_name = {}
+    with gzip.open(os.path.join(RAW_DIR, "imdb_names.tsv.gz"), "rt", encoding="utf-8") as f:
+        next(f)
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) >= 2 and parts[0] in needed_nids:
+                nid_to_name[parts[0]] = parts[1]
+
+    print(f"    Resolved {len(nid_to_name):,} IMDb directors/creators/writers & {len(ep_counts):,} TV show episode tables")
+
+    # 7. Parallel enrichment of 2024–2026 recent movies & TV shows (posters, cast, summaries!)
+    print("7/8 Enriching 2024–2026 movies & TV shows via IMDb + TVMaze + Wikipedia...")
+
+    def enrich_recent_movie(rec):
+        _, tc, title, yr, rt, im_genres, ir, iv = rec
+        poster, cast = fetch_imdb_poster_cast(tc)
+        if not poster:
+            return None
+        d_ids, w_ids = crew_nconsts.get(tc, ([], []))
+        directors = [nid_to_name[x] for x in d_ids if x in nid_to_name][:2]
+        writers = [nid_to_name[x] for x in w_ids if x in nid_to_name][:3]
+        overview, wiki_dirs = fetch_wikipedia_summary(title, yr, is_tv=False)
+        if not directors and wiki_dirs:
+            directors = wiki_dirs
+        if not overview:
+            # Clean factual fallback for brand-new 2025/2026 films without a Wikipedia film slug yet
+            g_str = " / ".join(im_genres[:2]) if im_genres else "feature"
+            parts = [f"A {yr} {g_str.lower()} film"]
+            if directors:
+                parts.append(f"directed by {', '.join(directors[:2])}")
+            if cast:
+                parts.append(f"starring {', '.join(cast[:3])}")
+            overview = " ".join(parts) + "."
+        return {
+            "tc": tc, "title": title, "year": yr, "runtime": rt or 112,
+            "ir": round(ir, 1), "iv": iv, "tr": round(ir, 1),
+            "mc": 0, "mpaa": "NR", "lang": "en",
+            "genres": im_genres or ["Drama"],
+            "directors": directors, "writers": writers, "cast": cast,
+            "composers": [], "dops": [], "studios": [], "keywords": [],
+            "poster": poster, "backdrop": "", "overview": overview[:360], "tagline": "",
+        }
+
+    def enrich_tv_show(rec):
+        _, tc, title, yr, end_yr, rm, im_genres, tv_kind, ir, iv = rec
+        tz = tvmaze_map.get(tc) or {}
+        poster, cast = fetch_imdb_poster_cast(tc)
+        if not poster:
+            poster = tz.get("poster") or ""
+        if not poster:
+            return None
+
+        d_ids, w_ids = crew_nconsts.get(tc, ([], []))
+        # For TV shows, IMDb writers are usually the showrunners/creators; directors often list guest episode directors.
+        # Prefer Wikipedia "created by", then IMDb writers (top 2), then directors!
+        im_writers = [nid_to_name[x] for x in w_ids if x in nid_to_name][:3]
+        im_dirs = [nid_to_name[x] for x in d_ids if x in nid_to_name][:2]
+
+        overview = tz.get("summary") or ""
+        wiki_creators = []
+        if not overview or len(overview) < 60 or not im_writers:
+            w_ov, wiki_creators = fetch_wikipedia_summary(title, yr, is_tv=True)
+            if not overview and w_ov:
+                overview = w_ov
+
+        creators = wiki_creators or im_writers[:2] or im_dirs[:2]
+        writers = [w for w in im_writers if w not in creators][:2]
+
+        genres = list(im_genres)
+        for tg in (tz.get("genres") or []):
+            cg = GENRE_CANON.get(tg)
+            if cg and cg not in genres and len(genres) < 4:
+                genres.append(cg)
+        if not genres:
+            genres = ["Drama"]
+
+        net = tz.get("net") or ""
+        studios = [net] if net else []
+        rt = tz.get("rt") or rm or (30 if "Comedy" in genres or "Animation" in genres else 48)
+        if rt > 110:
+            rt = 52
+        lang = tz.get("lang") or "en"
+        seasons = max_seasons.get(tc, 1) or 1
+        episodes = ep_counts.get(tc, 0)
+        if tv_kind == 2:
+            seasons = 1
+            rs = "M"
+        else:
+            st_raw = (tz.get("status") or "").lower()
+            if end_yr > 0 or st_raw == "ended":
+                rs = "E"
+            else:
+                rs = "R"
+
+        if not overview:
+            kind_lbl = "miniseries" if tv_kind == 2 else "TV series"
+            g_str = " / ".join(genres[:2]).lower()
+            parts = [f"A {yr} {g_str} {kind_lbl}"]
+            if creators:
+                parts.append(f"created by {', '.join(creators[:2])}")
+            if cast:
+                parts.append(f"starring {', '.join(cast[:3])}")
+            overview = " ".join(parts) + "."
+
+        return {
+            "tc": tc, "title": title, "year": yr, "endYear": end_yr,
+            "runtime": int(rt), "ir": round(ir, 1), "iv": iv, "tr": round(ir, 1),
+            "mc": 0, "mpaa": "NR", "lang": lang,
+            "genres": genres, "directors": creators, "writers": writers, "cast": cast,
+            "composers": [], "dops": [], "studios": studios, "keywords": [],
+            "poster": poster, "backdrop": "", "overview": overview[:360], "tagline": "",
+            "tv": tv_kind, "seasons": seasons, "episodes": episodes, "runStatus": rs,
+        }
 
     recent_enriched = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-        for res in ex.map(fetch_recent_enrichment, recent_targets):
-            if res["poster"] and res["overview"]:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+        for res in ex.map(enrich_recent_movie, recent_targets):
+            if res:
                 recent_enriched.append(res)
-    print(f"    Successfully enriched {len(recent_enriched)} / {len(recent_targets)} 2024–2026 films!")
+    print(f"    Enriched {len(recent_enriched)} / {len(recent_targets)} recent 2024–2026 movies!")
 
-    # Assemble unified movie list
-    movies = []
-    seen_title_yr = set()
+    shows_enriched = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+        for res in ex.map(enrich_tv_show, show_targets):
+            if res:
+                shows_enriched.append(res)
+    print(f"    Enriched {len(shows_enriched)} / {len(show_targets)} TV shows & miniseries!")
+
+    # Assemble unified Movies + TV Shows catalog
+    entries = []
+    seen_tc = set()
+    seen_title_yr_kind = set()
 
     for tc, (_, row) in best_rows.items():
         ptitle, yr, im_rt, im_genres = imdb_movies[tc]
         ir, iv = imdb_rat[tc]
         title = (row.get("title") or ptitle).strip()
         nt = norm_title(title)
-        if (nt, yr) in seen_title_yr:
+        if tc in seen_tc or (nt, yr, 0) in seen_title_yr_kind:
             continue
-        seen_title_yr.add((nt, yr))
+        seen_tc.add(tc)
+        seen_title_yr_kind.add((nt, yr, 0))
 
         rt = int(float(row.get("runtime") or 0)) or im_rt or 105
         if rt < 58 or rt > 400:
@@ -503,9 +875,7 @@ def main():
             if cg and cg not in genres:
                 genres.append(cg)
         if not genres:
-            genres = im_genres[:4]
-        if not genres:
-            genres = ["Drama"]
+            genres = im_genres[:4] or ["Drama"]
 
         directors = split_csv_list(row.get("directors", ""), 2)
         writers = split_csv_list(row.get("writers", ""), 3)
@@ -514,30 +884,15 @@ def main():
         keywords = [k.lower() for k in split_csv_list(row.get("keywords", ""), 16)]
         comp, dop = crew_by_tc.get(tc, ([], []))
 
-        # MPAA & Metacritic lookup (±1 year tolerance)
         mp = mpaa_lookup.get((nt, yr)) or mpaa_lookup.get((nt, yr - 1)) or mpaa_lookup.get((nt, yr + 1)) or "NR"
         mc = meta_lookup.get((nt, yr)) or meta_lookup.get((nt, yr - 1)) or meta_lookup.get((nt, yr + 1)) or 0
         lang = (row.get("original_language") or "en").strip().lower()[:2] or "en"
 
-        movies.append({
-            "tc": tc,
-            "title": title,
-            "year": yr,
-            "runtime": rt,
-            "ir": round(ir, 1),
-            "iv": iv,
-            "tr": tr,
-            "mc": mc,
-            "mpaa": mp,
-            "lang": lang,
-            "genres": genres,
-            "directors": directors,
-            "writers": writers,
-            "cast": cast,
-            "composers": comp,
-            "dops": dop,
-            "studios": studios,
-            "keywords": keywords,
+        entries.append({
+            "tc": tc, "title": title, "year": yr, "runtime": rt,
+            "ir": round(ir, 1), "iv": iv, "tr": tr, "mc": mc, "mpaa": mp, "lang": lang,
+            "genres": genres, "directors": directors, "writers": writers, "cast": cast,
+            "composers": comp, "dops": dop, "studios": studios, "keywords": keywords,
             "poster": (row.get("poster_path") or "").strip(),
             "backdrop": (row.get("backdrop_path") or "").strip(),
             "overview": (row.get("overview") or "").strip()[:360],
@@ -546,66 +901,47 @@ def main():
 
     for rec in recent_enriched:
         nt = norm_title(rec["title"])
-        if (nt, rec["year"]) in seen_title_yr:
+        if rec["tc"] in seen_tc or (nt, rec["year"], 0) in seen_title_yr_kind:
             continue
-        seen_title_yr.add((nt, rec["year"]))
-        movies.append({
-            "tc": rec["tc"],
-            "title": rec["title"],
-            "year": rec["year"],
-            "runtime": rec["runtime"] or 115,
-            "ir": round(rec["ir"], 1),
-            "iv": rec["iv"],
-            "tr": round(rec["ir"], 1),
-            "mc": 0,
-            "mpaa": "NR",
-            "lang": "en",
-            "genres": rec["genres"] or ["Drama"],
-            "directors": rec["directors"],
-            "writers": [],
-            "cast": rec["cast"],
-            "composers": [],
-            "dops": [],
-            "studios": [],
-            "keywords": [],
-            "poster": rec["poster"],
-            "backdrop": "",
-            "overview": rec["overview"][:360],
-            "tagline": "",
-        })
+        seen_tc.add(rec["tc"])
+        seen_title_yr_kind.add((nt, rec["year"], 0))
+        entries.append(rec)
 
-    # Sort movies by blended prominence (votes * rating) so top films have clean low IDs
-    movies.sort(key=lambda m: math.log10(m["iv"] + 10) * (m["ir"] ** 1.4), reverse=True)
+    for rec in shows_enriched:
+        nt = norm_title(rec["title"])
+        if rec["tc"] in seen_tc or (nt, rec["year"], 1) in seen_title_yr_kind:
+            continue
+        seen_tc.add(rec["tc"])
+        seen_title_yr_kind.add((nt, rec["year"], 1))
+        entries.append(rec)
 
-    # 6. Build TF-IDF keyword + overview vocabulary, director acclaim averages, 12-dim aspects & moods!
-    print(f"6/6 Computing TF-IDF vectors, 12-dim Craft DNA & Moods for {len(movies):,} films...")
+    # Sort by blended prominence so top movies & shows have low IDs
+    entries.sort(key=lambda m: math.log10(m["iv"] + 10) * (m["ir"] ** 1.4), reverse=True)
+
+    # 8. Build unified TF-IDF vocabulary, 12-dim Craft DNA, Moods & interned dictionaries!
+    print(f"8/8 Computing TF-IDF, Craft DNA & Moods for {len(entries):,} movies & TV shows...")
     dir_ratings = collections.defaultdict(list)
-    for m in movies:
+    for m in entries:
         for d in m["directors"]:
             dir_ratings[d].append(m["ir"])
     dir_acclaim = {d: (sum(v) / len(v)) for d, v in dir_ratings.items()}
 
-    # Bayesian quality baseline
-    mean_r = sum(m["ir"] for m in movies) / max(1, len(movies))
-    C = 45000.0
+    mean_r = sum(m["ir"] for m in entries) / max(1, len(entries))
+    C = 42000.0
 
-    # Tokenize semantic keywords + crisp overview nouns/adjectives
     doc_tokens = []
     df = collections.Counter()
-    for m in movies:
+    for m in entries:
         toks = []
         seen_t = set()
-        # Priority 1: TMDB explicit keywords (rich phrases!)
         for kw in m["keywords"]:
             kclean = re.sub(r"[^a-z0-9 \-]", "", kw).strip()
             if len(kclean) >= 3 and kclean not in seen_t:
                 seen_t.add(kclean)
                 toks.append(kclean)
-        # Priority 2: Meaningful synopsis & tagline words
         for w in re.findall(r"[a-z]{4,}", (m["overview"] + " " + m["tagline"]).lower()):
             if w in STOPWORDS or w in seen_t:
                 continue
-            # Light suffix trim so "murders"/"murdered" -> "murder"
             if len(w) > 6 and w.endswith("ing"):
                 w = w[:-3]
             elif len(w) > 5 and w.endswith("ed"):
@@ -619,17 +955,15 @@ def main():
         for t in toks:
             df[t] += 1
 
-    N = len(movies)
+    N = len(entries)
     max_df = int(N * 0.28)
-    # Keep top 3,200 informative vocabulary terms
     vocab_terms = [t for t, c in df.items() if 4 <= c <= max_df]
     vocab_terms.sort(key=lambda t: df[t], reverse=True)
-    vocab_terms = vocab_terms[:3200]
+    vocab_terms = vocab_terms[:3600]
     kw_to_id = {t: i for i, t in enumerate(vocab_terms)}
     kw_idf = [round(math.log((N + 1.0) / (df[t] + 1.0)) + 1.0, 2) for t in vocab_terms]
 
-    # Intern genres, people, studios, moods
-    genre_list = sorted({g for m in movies for g in m["genres"]})
+    genre_list = sorted({g for m in entries for g in m["genres"]})
     genre_id = {g: i for i, g in enumerate(genre_list)}
     mood_id = {s: i for i, s in enumerate(MOOD_SLUGS)}
 
@@ -642,17 +976,16 @@ def main():
             person_list.append(name)
         return person_id[name]
 
-    studio_counts = collections.Counter(s for m in movies for s in m["studios"])
+    studio_counts = collections.Counter(s for m in entries for s in m["studios"])
     studio_list = [s for s, c in studio_counts.items() if c >= 3]
     studio_list.sort()
     studio_id = {s: i for i, s in enumerate(studio_list)}
 
-    movies_out = []
+    out_items = []
     tc_to_out_id = {}
 
-    for i, m in enumerate(movies):
+    for i, m in enumerate(entries):
         tc_to_out_id[m["tc"]] = i
-        # Pick up to 14 highest-IDF semantic tokens (prioritizing TMDB keywords first)
         raw_kw_set = set(m["keywords"])
         scored_toks = []
         for t in doc_tokens[i]:
@@ -664,7 +997,9 @@ def main():
         top_kids = [kid for _, kid in scored_toks[:14]]
 
         asp, moods = compute_aspects_and_moods(m, dir_acclaim)
-        bayes = ((m["iv"] / (m["iv"] + C)) * m["ir"] + (C / (m["iv"] + C)) * mean_r)
+        # Slightly lower Bayesian prior for recent 2025/2026 titles & TV shows so fresh gems aren't artificially buried
+        c_eff = C * (0.45 if m["year"] >= 2025 else 0.7 if m.get("tv") else 1.0)
+        bayes = ((m["iv"] / (m["iv"] + c_eff)) * m["ir"] + (c_eff / (m["iv"] + c_eff)) * mean_r)
         if m["mc"] >= 50:
             bayes = bayes * 0.84 + (m["mc"] / 10.0) * 0.16
         bq = round(max(0.05, min(1.0, (bayes - 4.8) / 4.2)), 3)
@@ -688,6 +1023,16 @@ def main():
             "p": m["poster"],
             "ov": m["overview"],
         }
+        if m.get("tv"):
+            rec["tv"] = m["tv"]  # 1 = TV Series, 2 = Miniseries
+            if m.get("seasons"):
+                rec["sn"] = m["seasons"]
+            if m.get("episodes"):
+                rec["ep"] = m["episodes"]
+            if m.get("endYear"):
+                rec["ey"] = m["endYear"]
+            if m.get("runStatus"):
+                rec["rs"] = m["runStatus"]
         if m["mc"]:
             rec["mc"] = m["mc"]
         if m["mpaa"] != "NR":
@@ -705,14 +1050,18 @@ def main():
             rec["bg"] = m["backdrop"]
         if m["tagline"]:
             rec["tl"] = m["tagline"]
-        movies_out.append(rec)
+        out_items.append(rec)
 
     starter_ids = [tc_to_out_id[tc] for tc in STARTER_TCONSTS if tc in tc_to_out_id]
+    movie_cnt = sum(1 for x in out_items if not x.get("tv"))
+    tv_cnt = sum(1 for x in out_items if x.get("tv"))
 
     payload = {
-        "version": 1,
+        "version": 2,
         "builtAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "count": len(movies_out),
+        "count": len(out_items),
+        "movieCount": movie_cnt,
+        "showCount": tv_cnt,
         "starterIds": starter_ids,
         "dict": {
             "genres": genre_list,
@@ -722,7 +1071,7 @@ def main():
             "keywords": vocab_terms,
             "kwIdf": kw_idf,
         },
-        "movies": movies_out,
+        "movies": out_items,
     }
 
     out_path = os.path.join(DATA_DIR, "movies.json")
@@ -730,15 +1079,14 @@ def main():
         json.dump(payload, f, separators=(",", ":"), ensure_ascii=False)
 
     sz_mb = os.path.getsize(out_path) / (1024.0 * 1024.0)
-    yrs = [m["y"] for m in movies_out if m["y"]]
-    mpaa_cnt = sum(1 for m in movies_out if m.get("mp"))
-    comp_cnt = sum(1 for m in movies_out if m.get("cp"))
-    recent_cnt = sum(1 for m in movies_out if m["y"] >= 2024)
-    print(f"\nDONE in {time.time()-t0:.1f}s!")
-    print(f"  data/movies.json: {sz_mb:.2f} MB ({len(movies_out):,} films, years {min(yrs)}–{max(yrs)})")
-    print(f"  People indexed: {len(person_list):,} | Studios: {len(studio_list):,} | TF-IDF terms: {len(vocab_terms):,}")
-    print(f"  With MPAA rating: {mpaa_cnt:,} | With Composer: {comp_cnt:,} | 2024–2026 films: {recent_cnt:,}")
-    print(f"  Starter calibration films: {len(starter_ids)}/{len(STARTER_TCONSTS)}")
+    yrs_m = collections.Counter(m["y"] for m in out_items if not m.get("tv"))
+    yrs_tv = collections.Counter(m["y"] for m in out_items if m.get("tv"))
+    print(f"\nDONE in {time.time() - t0:.1f}s!")
+    print(f"  data/movies.json: {sz_mb:.2f} MB ({len(out_items):,} total: {movie_cnt:,} movies + {tv_cnt:,} TV shows)")
+    print(f"  Recent movies -> 2024: {yrs_m[2024]}, 2025: {yrs_m[2025]}, 2026: {yrs_m[2026]}")
+    print(f"  Recent shows  -> 2024: {yrs_tv[2024]}, 2025: {yrs_tv[2025]}, 2026: {yrs_tv[2026]}")
+    print(f"  People indexed: {len(person_list):,} | Studios & Networks: {len(studio_list):,} | TF-IDF terms: {len(vocab_terms):,}")
+    print(f"  Starter calibration items: {len(starter_ids)}/{len(STARTER_TCONSTS)}")
 
 
 if __name__ == "__main__":

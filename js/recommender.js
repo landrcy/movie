@@ -77,16 +77,29 @@ window.MOVIE = window.MOVIE || {};
     var n = raw.movies.length;
     var movies = new Array(n);
     var byId = new Array(n);
+    var byTc = new Map();
+    var movieCount = 0;
+    var showCount = 0;
+
+    var TV_NETWORKS = new Set([
+      'HBO', 'Netflix', 'Apple TV+', 'FX', 'AMC', 'Prime Video', 'Hulu', 'BBC',
+      'Disney+', 'Paramount+', 'Peacock', 'Showtime', 'Starz', 'Adult Swim',
+      'Comedy Central', 'Cartoon Network', 'NBC', 'CBS', 'ABC', 'FOX', 'The CW',
+      'Syfy', 'USA Network', 'TNT', 'Channel 4', 'ITV', 'Sky Atlantic', 'Crunchyroll',
+      'NHK', 'tvN', 'Anime'
+    ]);
 
     /* Track person & studio prominence for fast smart autocomplete */
     var personScore = new Float32Array(people.length);
-    var personRole = new Uint8Array(people.length); /* 1=dir, 2=actor, 3=composer, 4=writer, 5=cinematographer */
+    var personRole = new Uint8Array(people.length); /* 1=dir/creator, 2=actor, 3=composer, 4=writer, 5=cinematographer */
     var personCount = new Int32Array(people.length);
     var studioCount = new Int32Array(studios.length);
     var studioScore = new Float32Array(studios.length);
 
     for (var i = 0; i < n; i++) {
       var r = raw.movies[i];
+      var isTv = !!r.tv;
+      if (isTv) showCount++; else movieCount++;
       var kw = r.kw || [];
       var kwMap = new Map();
       var kwNormSq = 0;
@@ -163,6 +176,12 @@ window.MOVIE = window.MOVIE || {};
       var m = {
         id: i,
         tc: r.tc || '',
+        isTv: isTv,
+        tvKind: r.tv || 0,
+        seasons: r.sn || 0,
+        episodes: r.ep || 0,
+        endYear: r.ey || 0,
+        runStatus: r.rs || '',
         t: r.t,
         y: r.y || 0,
         rt: r.rt || 0,
@@ -206,9 +225,10 @@ window.MOVIE = window.MOVIE || {};
       };
       movies[i] = m;
       byId[i] = m;
+      if (m.tc) byTc.set(m.tc, m);
     }
 
-    var ROLE_NAMES = ['', 'Director', 'Actor', 'Composer', 'Writer', 'Cinematographer'];
+    var ROLE_NAMES = ['', 'Director / Creator', 'Actor', 'Composer', 'Writer', 'Cinematographer'];
     var peopleIndex = [];
     for (var pi = 0; pi < people.length; pi++) {
       if (personCount[pi] > 0) {
@@ -233,7 +253,7 @@ window.MOVIE = window.MOVIE || {};
           type: 'studio',
           name: studios[sti],
           norm: normStr(studios[sti]),
-          role: 'Studio',
+          role: TV_NETWORKS.has(studios[sti]) ? 'Network' : 'Studio',
           count: studioCount[sti],
           score: studioScore[sti]
         });
@@ -241,14 +261,16 @@ window.MOVIE = window.MOVIE || {};
     }
     studioIndex.sort(function (a, b) { return b.score - a.score; });
 
-    /* Pre-rank starter calibration movies: 16 iconic, diverse, widely recognized films across genres */
     var starterIds = raw.starterIds || [];
 
     return {
       version: raw.version,
       count: n,
+      movieCount: movieCount,
+      showCount: showCount,
       movies: movies,
       byId: byId,
+      byTc: byTc,
       genres: genres,
       people: people,
       studios: studios,
@@ -331,8 +353,9 @@ window.MOVIE = window.MOVIE || {};
     }
     if (castHits > 0) pplBonus += Math.min(0.18, castHits * (wantAct ? 0.11 : 0.05));
 
-    /* Era proximity gentle bonus */
+    /* Era proximity & gentle same-format coherence bonus */
     var eraSim = Math.max(0, 1 - Math.abs(a.y - b.y) / 45.0);
+    var fmtSim = (a.isTv === b.isTv) ? 0.035 : 0;
 
     return Math.min(1.0,
       kwSim * 0.34 +
@@ -340,7 +363,8 @@ window.MOVIE = window.MOVIE || {};
       aspSim * 0.18 +
       moodSim * 0.12 +
       Math.min(0.35, pplBonus) * 0.45 +
-      eraSim * 0.04
+      eraSim * 0.04 +
+      fmtSim
     );
   }
 
@@ -562,6 +586,9 @@ window.MOVIE = window.MOVIE || {};
     var minRating = Number(filters.minRating) || 0;
     var yearMin = Number(filters.yearMin) || 1920;
     var yearMax = Number(filters.yearMax) || 2026;
+    var formatFilter = filters.format || 'all'; /* 'all' | 'movie' | 'tv' */
+    var seasonsFilter = filters.seasons || 'any'; /* 'any' | 'mini' | 'short' | 'long' */
+    var finishedOnly = !!filters.finishedOnly;
     var runtimeMode = filters.runtime || 'any';
     var langFilter = filters.language || 'any';
     var discovery = typeof filters.discovery === 'number' ? filters.discovery : 45; /* 0..100 */
@@ -583,6 +610,9 @@ window.MOVIE = window.MOVIE || {};
       var m = movies[i];
 
       /* 1. Hard Exclusions & User Constraints */
+      if (formatFilter === 'movie' && m.isTv) continue;
+      if (formatFilter === 'tv' && !m.isTv) continue;
+
       if (watchlistOnly && !wlSet.has(m.id)) continue;
       if (!includeSeen && !watchlistOnly && profile.seen && profile.seen[String(m.id)]) continue;
       if (profile.dismissed && profile.dismissed[String(m.id)]) continue;
@@ -590,9 +620,21 @@ window.MOVIE = window.MOVIE || {};
 
       if (minRating > 0 && m.ir < minRating) continue;
       if (m.y && (m.y < yearMin || m.y > yearMax)) continue;
-      if (runtimeMode === 'short' && (m.rt <= 0 || m.rt > 100)) continue;
-      if (runtimeMode === 'standard' && (m.rt < 98 || m.rt > 138)) continue;
-      if (runtimeMode === 'epic' && m.rt < 135) continue;
+
+      /* TV-specific Series Length & Finished filters */
+      if (m.isTv) {
+        if (finishedOnly && m.runStatus === 'R') continue;
+        if (seasonsFilter === 'mini' && m.tvKind !== 2 && m.seasons > 1) continue;
+        if (seasonsFilter === 'short' && (m.seasons < 2 || m.seasons > 4)) continue;
+        if (seasonsFilter === 'long' && m.seasons < 5) continue;
+        if (runtimeMode === 'short' && (m.rt <= 0 || m.rt > 35)) continue;
+        if (runtimeMode === 'standard' && (m.rt < 34 || m.rt > 56)) continue;
+        if (runtimeMode === 'epic' && m.rt < 55) continue;
+      } else {
+        if (runtimeMode === 'short' && (m.rt <= 0 || m.rt > 100)) continue;
+        if (runtimeMode === 'standard' && (m.rt < 98 || m.rt > 138)) continue;
+        if (runtimeMode === 'epic' && m.rt < 135) continue;
+      }
 
       if (selMpaa.size > 0 && !selMpaa.has(m.mpaa)) continue;
 
@@ -621,12 +663,12 @@ window.MOVIE = window.MOVIE || {};
       /* Required people / studios: must match at least 1 selected person/studio */
       var matchedEntities = [];
       if (hasReqEntities) {
-        for (var di = 0; di < m.d.length; di++) if (reqPersonIds.has(m.d[di])) matchedEntities.push({ role: 'Directed by', name: catalog.people[m.d[di]], w: 1.5 });
+        for (var di = 0; di < m.d.length; di++) if (reqPersonIds.has(m.d[di])) matchedEntities.push({ role: m.isTv ? 'Created by' : 'Directed by', name: catalog.people[m.d[di]], w: 1.5 });
         for (var ci = 0; ci < m.c.length; ci++) if (reqPersonIds.has(m.c[ci])) matchedEntities.push({ role: 'Starring', name: catalog.people[m.c[ci]], w: 1.2 });
         for (var wi = 0; wi < m.w.length; wi++) if (reqPersonIds.has(m.w[wi])) matchedEntities.push({ role: 'Written by', name: catalog.people[m.w[wi]], w: 1.1 });
         for (var cpi = 0; cpi < m.cp.length; cpi++) if (reqPersonIds.has(m.cp[cpi])) matchedEntities.push({ role: 'Scored by', name: catalog.people[m.cp[cpi]], w: 1.2 });
         for (var dpi = 0; dpi < m.dp.length; dpi++) if (reqPersonIds.has(m.dp[dpi])) matchedEntities.push({ role: 'Shot by', name: catalog.people[m.dp[dpi]], w: 1.1 });
-        for (var si = 0; si < m.st.length; si++) if (reqStudioIds.has(m.st[si])) matchedEntities.push({ role: 'Studio', name: catalog.studios[m.st[si]], w: 1.0 });
+        for (var si = 0; si < m.st.length; si++) if (reqStudioIds.has(m.st[si])) matchedEntities.push({ role: m.isTv ? 'On' : 'Studio', name: catalog.studios[m.st[si]], w: 1.0 });
         if (matchedEntities.length === 0) continue;
       }
 
@@ -671,7 +713,7 @@ window.MOVIE = window.MOVIE || {};
           if (wd) {
             pplRaw += wd * 1.15;
             if (wd > 0.35 && (!topPersonMatch || wd * 1.15 > topPersonMatch.w)) {
-              topPersonMatch = { role: 'Directed by', name: catalog.people[m.d[d2]], w: wd * 1.15 };
+              topPersonMatch = { role: m.isTv ? 'Created by' : 'Directed by', name: catalog.people[m.d[d2]], w: wd * 1.15 };
             }
           }
         }
@@ -779,7 +821,9 @@ window.MOVIE = window.MOVIE || {};
         var megaDamp = votes > 350000 ? Math.min(1.0, (logV - 5.54) / 0.85) : 0;
         gemCurve = (obscurity * qualityGate * 1.15 - popNorm * 0.55 - megaDamp * 0.75) * gemW;
       }
-      var qualScore = m.bq + gemCurve;
+      /* Normalize IMDb's well-known +0.45 TV rating inflation ONLY when blending Movies + TV in 'all' mode */
+      var effBq = (formatFilter === 'all' && m.isTv) ? Math.max(0, m.bq - 0.04) : m.bq;
+      var qualScore = effBq + gemCurve;
 
       /* (H) Watchlist Bonus */
       var wlBoost = (!watchlistOnly && wlSet.has(m.id)) ? 0.06 : 0;
@@ -794,7 +838,7 @@ window.MOVIE = window.MOVIE || {};
           pplScore * 0.68 +
           seedScore * 0.85 +
           moodScore * (selMoodIds.length > 0 ? 1.05 : 0.35) +
-          m.bq * 0.65 +
+          effBq * 0.65 +
           gemCurve * 0.95 +
           explicitGenreBoost +
           explicitPeopleBoost +

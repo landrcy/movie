@@ -50,6 +50,12 @@
   var railActiveSummary = document.getElementById('rail-active-summary');
   var btnResetFilters = document.getElementById('btn-reset-filters');
 
+  var formatSeg = document.getElementById('format-seg');
+  var tvFiltersBlock = document.getElementById('tv-filters-block');
+  var seasonsSeg = document.getElementById('seasons-seg');
+  var toggleFinishedOnly = document.getElementById('toggle-finished-only');
+  var quickFormatSeg = document.getElementById('quick-format-seg');
+
   var seedInput = document.getElementById('seed-input');
   var seedMenu = document.getElementById('seed-menu');
   var seedTokens = document.getElementById('seed-tokens');
@@ -69,7 +75,11 @@
   var eraVal = document.getElementById('era-val');
   var yearMinIn = document.getElementById('year-min');
   var yearMaxIn = document.getElementById('year-max');
+  var runtimeLabel = document.getElementById('runtime-label');
   var runtimeSeg = document.getElementById('runtime-seg');
+  var rtBtnShort = document.getElementById('rt-btn-short');
+  var rtBtnStd = document.getElementById('rt-btn-std');
+  var rtBtnEpic = document.getElementById('rt-btn-epic');
   var langSelect = document.getElementById('lang-select');
   var discoverySlider = document.getElementById('discovery-slider');
   var discoveryVal = document.getElementById('discovery-val');
@@ -104,6 +114,7 @@
 
   var browseSub = document.getElementById('browse-sub');
   var browseSearch = document.getElementById('browse-search');
+  var browseFormat = document.getElementById('browse-format');
   var browseGenre = document.getElementById('browse-genre');
   var browseSort = document.getElementById('browse-sort');
   var browseGrid = document.getElementById('browse-grid');
@@ -116,6 +127,7 @@
 
   var rateModal = document.getElementById('rate-modal');
   var rmClose = document.getElementById('rm-close');
+  var rmEyebrow = document.getElementById('rm-eyebrow');
   var rmPoster = document.getElementById('rm-poster');
   var rmTitle = document.getElementById('rm-title');
   var rmMeta = document.getElementById('rm-meta');
@@ -148,6 +160,9 @@
 
   function createDefaultFilters() {
     return {
+      format: 'all',      /* 'all' | 'movie' | 'tv' */
+      seasons: 'any',     /* 'any' | 'mini' | 'short' | 'long' */
+      finishedOnly: false,
       seeds: [],          /* [movieId...] */
       people: [],         /* [{ type: 'person'|'studio', id, name, role }...] */
       includeGenres: [],  /* [genreId...] */
@@ -180,6 +195,52 @@
     var h = Math.floor(mins / 60);
     var m = mins % 60;
     return h > 0 ? (h + 'h ' + m + 'm') : (m + 'm');
+  }
+
+  function formatYearSpan(m) {
+    if (!m.isTv) return String(m.y || '');
+    if (m.tvKind === 2) {
+      return (m.endYear && m.endYear > m.y) ? (m.y + '–' + m.endYear) : String(m.y || '');
+    }
+    if (m.runStatus === 'R') return m.y + '–';
+    if (m.endYear && m.endYear > m.y) return m.y + '–' + m.endYear;
+    return String(m.y || '');
+  }
+
+  function formatCardMeta(m) {
+    if (!m.isTv) {
+      return esc(m.y) + (m.rt ? (' · ' + formatRuntime(m.rt)) : '') + (m.mpaa !== 'NR' ? (' · ' + esc(m.mpaa)) : '');
+    }
+    var parts = [formatYearSpan(m)];
+    if (m.tvKind === 2) {
+      parts.push(m.episodes ? ('Mini · ' + m.episodes + ' ep') : 'Miniseries');
+    } else if (m.seasons) {
+      parts.push(m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons'));
+    } else if (m.episodes) {
+      parts.push(m.episodes + ' eps');
+    }
+    if (m.rt) parts.push(m.rt + 'm/ep');
+    return esc(parts.join(' · '));
+  }
+
+  function tvBadgeHtml(m) {
+    if (!m.isTv) return '';
+    if (m.tvKind === 2) return '<span class="card-badge-tv mini">MINI</span>';
+    if (m.seasons) return '<span class="card-badge-tv">TV · ' + m.seasons + 'S</span>';
+    return '<span class="card-badge-tv">TV</span>';
+  }
+
+  function tvInlinePillHtml(m) {
+    if (!m.isTv) return '';
+    return '<span class="dd-tv-pill">' + (m.tvKind === 2 ? 'MINI' : 'TV') + '</span>';
+  }
+
+  function tvStatusInfo(m) {
+    if (!m.isTv) return null;
+    if (m.tvKind === 2) return { label: 'Miniseries', cls: 'status-ended' };
+    if (m.runStatus === 'R') return { label: 'Running', cls: 'status-running' };
+    if (m.runStatus === 'E') return { label: 'Ended', cls: 'status-ended' };
+    return null;
   }
 
   function formatVotes(v) {
@@ -264,6 +325,9 @@
 
   function countActiveFilters() {
     var n = 0;
+    if (filters.format !== 'all') n++;
+    if (filters.seasons !== 'any') n++;
+    if (filters.finishedOnly) n++;
     n += filters.seeds.length + filters.people.length + filters.includeGenres.length + filters.excludeGenres.length;
     n += filters.moods.length + filters.desiredAspects.length + filters.mpaa.length;
     if (filters.minRating > 0) n++;
@@ -280,6 +344,37 @@
     railActiveSummary.textContent = activeN > 0 ? (activeN + ' active filter' + (activeN === 1 ? '' : 's')) : 'All criteria open';
     mobileFilterBadge.hidden = activeN === 0;
 
+    /* Format segmented buttons (both rail & quick toolbar) */
+    formatSeg.querySelectorAll('.pill-btn').forEach(function (el) {
+      el.classList.toggle('active', el.dataset.fmt === filters.format);
+    });
+    if (quickFormatSeg) {
+      quickFormatSeg.querySelectorAll('.qf-btn').forEach(function (el) {
+        el.classList.toggle('active', el.dataset.fmt === filters.format);
+      });
+    }
+
+    /* TV-specific Series Length & Completed toggle */
+    var isTvMode = filters.format === 'tv';
+    tvFiltersBlock.hidden = !isTvMode;
+    seasonsSeg.querySelectorAll('.pill-btn').forEach(function (el) {
+      el.classList.toggle('active', el.dataset.sn === filters.seasons);
+    });
+    toggleFinishedOnly.checked = !!filters.finishedOnly;
+
+    /* Runtime / Episode Length dynamic labels */
+    if (isTvMode) {
+      runtimeLabel.textContent = 'Episode Length';
+      rtBtnShort.textContent = '≤35m';
+      rtBtnStd.textContent = '36–55m';
+      rtBtnEpic.textContent = '55m+';
+    } else {
+      runtimeLabel.textContent = 'Runtime';
+      rtBtnShort.textContent = '<100m';
+      rtBtnStd.textContent = '100–135m';
+      rtBtnEpic.textContent = '135m+';
+    }
+
     /* Seed tokens */
     seedTokens.innerHTML = filters.seeds.map(function (id) {
       var m = catalog.byId[id];
@@ -287,7 +382,7 @@
       return '<span class="token"><span>' + esc(m.t) + '</span><button type="button" class="token-x" data-rm-seed="' + id + '" aria-label="Remove ' + esc(m.t) + '">×</button></span>';
     }).join('');
 
-    /* People / Studio tokens */
+    /* People / Studio / Network tokens */
     peopleTokens.innerHTML = filters.people.map(function (p, idx) {
       return '<span class="token"><span class="token-role">' + esc(p.role || 'Crew') + '</span><span>' + esc(p.name) + '</span><button type="button" class="token-x" data-rm-person="' + idx + '" aria-label="Remove ' + esc(p.name) + '">×</button></span>';
     }).join('');
@@ -357,7 +452,7 @@
     syncFilterUi();
     if (activeView !== 'discover') setView('discover');
     else renderDiscover();
-    showToast('Matching movies like "' + catalog.byId[id].t + '"');
+    showToast('Matching titles like "' + catalog.byId[id].t + '"');
   }
 
   function addPersonFilter(entity) {
@@ -379,7 +474,7 @@
       return;
     }
     calBar.hidden = false;
-    var unseenStarters = catalog.starterIds.filter(function (id) { return !store.isSeen(id); }).slice(0, 10);
+    var unseenStarters = catalog.starterIds.filter(function (id) { return !store.isSeen(id); }).slice(0, 12);
     if (!unseenStarters.length) {
       calBar.hidden = true;
       return;
@@ -394,6 +489,7 @@
         '<div class="cal-card">' +
           '<button type="button" class="cal-poster-btn" data-open-rate="' + id + '" title="Rate & tag what you liked about ' + esc(m.t) + '">' +
             posterHtml(m) +
+            (m.isTv ? ('<span class="cal-tv-tag">' + (m.tvKind === 2 ? 'MINI' : 'TV') + '</span>') : '') +
           '</button>' +
           '<span class="cal-card-title" title="' + esc(m.t) + '">' + esc(m.t) + '</span>' +
           '<div class="cal-stars">' + stars + '</div>' +
@@ -407,7 +503,8 @@
     opts = opts || {};
     var m = item.movie || item;
     var matchPct = item.matchPct || 0;
-    var reason = (item.reasons && item.reasons[0]) ? item.reasons[0].text : (m.genres.slice(0, 2).join(' · ') + (m.directors[0] ? (' · ' + m.directors[0]) : ''));
+    var defaultCredit = m.isTv ? (m.studios[0] || m.directors[0] || '') : (m.directors[0] || '');
+    var reason = (item.reasons && item.reasons[0]) ? item.reasons[0].text : (m.genres.slice(0, 2).join(' · ') + (defaultCredit ? (' · ' + defaultCredit) : ''));
     var wl = store.isWatchlisted(m.id);
     var seenRec = store.getSeen(m.id);
 
@@ -417,15 +514,16 @@
           posterHtml(m) +
           (matchPct ? ('<span class="card-badge-tl">' + matchPct + '%</span>') : '') +
           '<span class="card-badge-tr">★ ' + m.ir.toFixed(1) + '</span>' +
+          tvBadgeHtml(m) +
         '</div>' +
         '<div class="card-body">' +
           '<h3 class="card-title" data-open-detail="' + m.id + '">' + esc(m.t) + '</h3>' +
-          '<div class="card-meta">' + esc(m.y) + (m.rt ? (' · ' + formatRuntime(m.rt)) : '') + (m.mpaa !== 'NR' ? (' · ' + esc(m.mpaa)) : '') + '</div>' +
+          '<div class="card-meta">' + formatCardMeta(m) + '</div>' +
           '<div class="card-reason">' + esc(reason) + '</div>' +
           '<div class="card-actions">' +
             '<button type="button" class="card-act-btn" data-open-rate="' + m.id + '">' + (seenRec ? (seenRec.r + '★') : 'Seen') + '</button>' +
             '<button type="button" class="card-act-btn' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? 'Saved' : '+ List') + '</button>' +
-            (!opts.hideDismiss ? '<button type="button" class="card-act-btn icon-only" data-add-seed="' + m.id + '" title="Find movies similar to ' + esc(m.t) + '">≈</button>' : '') +
+            (!opts.hideDismiss ? '<button type="button" class="card-act-btn icon-only" data-add-seed="' + m.id + '" title="Find titles similar to ' + esc(m.t) + '">≈</button>' : '') +
             (!opts.hideDismiss ? '<button type="button" class="card-act-btn icon-only" data-dismiss="' + m.id + '" title="Not interested">×</button>' : '') +
           '</div>' +
         '</div>' +
@@ -457,9 +555,28 @@
     }).join('');
 
     var creditsParts = [];
-    if (m.directors.length) creditsParts.push('<strong>Director:</strong> ' + esc(m.directors.join(', ')));
+    if (m.directors.length) {
+      creditsParts.push('<strong>' + (m.isTv ? 'Created by:' : 'Director:') + '</strong> ' + esc(m.directors.slice(0, 3).join(', ')));
+    }
     if (m.cast.length) creditsParts.push('<strong>Cast:</strong> ' + esc(m.cast.slice(0, 4).join(', ')));
-    if (m.composers.length) creditsParts.push('<strong>Score:</strong> ' + esc(m.composers.join(', ')));
+    if (m.isTv && m.studios.length) {
+      creditsParts.push('<strong>Network:</strong> ' + esc(m.studios.slice(0, 2).join(', ')));
+    } else if (m.composers.length) {
+      creditsParts.push('<strong>Score:</strong> ' + esc(m.composers.join(', ')));
+    }
+
+    var statusInfo = tvStatusInfo(m);
+    var tvMetaHtml = '';
+    if (m.isTv) {
+      if (m.tvKind === 2) {
+        tvMetaHtml += '<span>· Miniseries' + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      } else if (m.seasons) {
+        tvMetaHtml += '<span>· ' + m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons') + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      }
+      if (m.rt) tvMetaHtml += '<span>· ' + m.rt + 'm/ep</span>';
+    } else {
+      if (m.rt) tvMetaHtml += '<span>· ' + formatRuntime(m.rt) + '</span>';
+    }
 
     spotlightWrap.innerHTML =
       '<article class="spotlight" data-mid="' + m.id + '">' +
@@ -471,12 +588,14 @@
             '<div class="spot-top-row">' +
               '<span class="eyebrow">' + (filters.watchlistOnly ? '#1 Pick From Your Watchlist' : '#1 Next Watch For You') + '</span>' +
               '<span class="match-badge">' + top.matchPct + '% Match</span>' +
+              (m.isTv ? ('<span class="spot-format-pill">' + (m.tvKind === 2 ? 'Miniseries' : 'TV Series') + '</span>') : '') +
+              (statusInfo && m.tvKind !== 2 ? ('<span class="spot-format-pill ' + statusInfo.cls + '">' + esc(statusInfo.label) + '</span>') : '') +
             '</div>' +
             '<h2 class="spot-title" data-open-detail="' + m.id + '">' + esc(m.t) + '</h2>' +
             (m.tl ? ('<p class="spot-tagline">“' + esc(m.tl) + '”</p>') : '') +
             '<div class="meta-strip">' +
-              '<span>' + esc(m.y) + '</span>' +
-              (m.rt ? ('<span>· ' + formatRuntime(m.rt) + '</span>') : '') +
+              '<span>' + esc(formatYearSpan(m)) + '</span>' +
+              tvMetaHtml +
               (m.mpaa !== 'NR' ? ('<span class="meta-pill">' + esc(m.mpaa) + '</span>') : '') +
               '<span class="imdb-chip">IMDb ' + m.ir.toFixed(1) + ' (' + formatVotes(m.iv) + ')</span>' +
               (m.mc ? ('<span class="meta-pill">Metacritic ' + m.mc + '</span>') : '') +
@@ -487,7 +606,7 @@
             '<div class="reason-row">' + reasonsHtml + '</div>' +
             '<div class="breakdown-grid">' + bdHtml + '</div>' +
             '<div class="spot-actions">' +
-              '<button type="button" class="btn btn-primary" data-open-detail="' + m.id + '">Inspect Film</button>' +
+              '<button type="button" class="btn btn-primary" data-open-detail="' + m.id + '">' + (m.isTv ? 'Inspect Show' : 'Inspect Film') + '</button>' +
               '<button type="button" class="btn btn-subtle" data-open-rate="' + m.id + '">' + (seenRec ? ('Rated ' + seenRec.r + '★ · Edit') : 'Mark Seen & Rate') + '</button>' +
               '<button type="button" class="btn btn-subtle' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? '✓ On Watchlist' : '+ Want to See') + '</button>' +
               '<button type="button" class="btn btn-ghost" data-add-seed="' + m.id + '">More Like This</button>' +
@@ -505,7 +624,8 @@
     var out = engine.recommend(catalog, store.getData(), filters, recLimit);
     lastRecOutput = out;
 
-    var countTxt = out.totalMatched.toLocaleString() + ' matching films · ' + out.elapsedMs + 'ms';
+    var unit = filters.format === 'tv' ? 'TV shows' : (filters.format === 'movie' ? 'movies' : 'titles');
+    var countTxt = out.totalMatched.toLocaleString() + ' matching ' + unit + ' · ' + out.elapsedMs + 'ms';
     resultsStats.textContent = countTxt;
     mobileMatchCount.textContent = out.totalMatched.toLocaleString() + ' matches';
 
@@ -515,9 +635,9 @@
       var names = filters.seeds.slice(0, 2).map(function (id) { return catalog.byId[id].t; }).join(' + ');
       resultsHeading.textContent = 'Closest Matches To ' + names;
     } else if (out.hasPersonalSignals) {
-      resultsHeading.textContent = 'Tailored For Your Taste';
+      resultsHeading.textContent = filters.format === 'tv' ? 'TV Shows Tailored For Your Taste' : (filters.format === 'movie' ? 'Movies Tailored For Your Taste' : 'Tailored For Your Taste');
     } else {
-      resultsHeading.textContent = 'Top Acclaimed Picks';
+      resultsHeading.textContent = filters.format === 'tv' ? 'Top Acclaimed TV Shows' : (filters.format === 'movie' ? 'Top Acclaimed Movies' : 'Top Acclaimed Movies & Shows');
     }
 
     if (out.results.length === 0) {
@@ -536,7 +656,7 @@
     recMoreWrap.hidden = out.results.length >= out.totalMatched || recLimit >= 180;
   }
 
-  /* ---------- Render My Ratings & Cinema DNA View ---------- */
+  /* ---------- Render My Ratings & Taste DNA View ---------- */
   function renderProfileView() {
     if (!catalog) return;
     var out = engine.recommend(catalog, store.getData(), createDefaultFilters(), 10);
@@ -554,19 +674,19 @@
       ? ts.topGenres.map(function (g) {
           return '<button type="button" class="person-link" data-quick-genre="' + g.id + '">' + esc(g.name) + '</button>';
         }).join('')
-      : '<span class="fg-hint">Rate 2+ movies to reveal your top genres.</span>';
+      : '<span class="fg-hint">Rate 2+ movies or shows to reveal your top genres.</span>';
 
     var pplChips = ts.topPeople.length
       ? ts.topPeople.map(function (p) {
           return '<button type="button" class="person-link" data-jump-person="' + p.id + '">' + esc(p.name) + '</button>';
         }).join('')
-      : '<span class="fg-hint">Rate movies & tag aspects to discover your favorite directors, actors & composers.</span>';
+      : '<span class="fg-hint">Rate movies &amp; shows and tag aspects to discover your favorite directors, creators &amp; actors.</span>';
 
     dnaPanel.innerHTML =
       '<div class="dna-card">' +
         '<h3>Your Viewing Stats</h3>' +
         '<div class="dna-big-stats">' +
-          '<div><div class="dna-stat-num">' + ts.seenCount + '</div><div class="dna-stat-lbl">Films Rated</div></div>' +
+          '<div><div class="dna-stat-num">' + ts.seenCount + '</div><div class="dna-stat-lbl">Titles Rated</div></div>' +
           '<div><div class="dna-stat-num">' + (ts.seenCount ? (ts.avgRating.toFixed(1) + '★') : '—') + '</div><div class="dna-stat-lbl">Avg Rating</div></div>' +
           '<div><div class="dna-stat-num">' + data.watchlist.length + '</div><div class="dna-stat-lbl">Watchlist</div></div>' +
         '</div>' +
@@ -574,10 +694,10 @@
       '</div>' +
       '<div class="dna-card">' +
         '<h3>Craft Priorities Learned</h3>' +
-        (ts.seenCount ? ('<div class="dna-bars">' + aspBars + '</div>') : '<span class="fg-hint">Tag what you loved (Story, Score, Cinematography, Twists…) when rating a movie.</span>') +
+        (ts.seenCount ? ('<div class="dna-bars">' + aspBars + '</div>') : '<span class="fg-hint">Tag what you loved (Story, Score, Cinematography, Twists…) when rating a movie or show.</span>') +
       '</div>' +
       '<div class="dna-card">' +
-        '<h3>Top Filmmakers &amp; Cast</h3>' +
+        '<h3>Top Filmmakers, Creators &amp; Cast</h3>' +
         '<div class="person-links">' + pplChips + '</div>' +
       '</div>';
 
@@ -595,7 +715,7 @@
     });
 
     if (!entries.length) {
-      seenList.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><h3>No watched movies logged yet</h3><p>Use the search bar above to log movies you\'ve seen, rate them, and tell us what you loved about them.</p></div>';
+      seenList.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><h3>No watched titles logged yet</h3><p>Use the search bar above to log movies or TV shows you\'ve seen, rate them, and tell us what you loved about them.</p></div>';
       return;
     }
 
@@ -613,7 +733,7 @@
           '<img class="seen-poster" src="' + esc(m.p) + '" alt="' + esc(m.t) + '" data-open-detail="' + m.id + '">' +
           '<div class="seen-info">' +
             '<div class="seen-top">' +
-              '<span class="seen-title" data-open-detail="' + m.id + '">' + esc(m.t) + ' <small style="color:var(--ink-muted);font-weight:500;">(' + esc(m.y) + ')</small></span>' +
+              '<span class="seen-title" data-open-detail="' + m.id + '">' + esc(m.t) + tvInlinePillHtml(m) + ' <small style="color:var(--ink-muted);font-weight:500;">(' + esc(formatYearSpan(m)) + ')</small></span>' +
               '<span class="seen-stars">' + e.rec.r.toFixed(1) + ' ★</span>' +
             '</div>' +
             (tags.length ? ('<div class="seen-tags">' + tags.join('') + '</div>') : '') +
@@ -651,10 +771,13 @@
   function renderBrowseView() {
     if (!catalog) return;
     var q = (browseSearch.value || '').trim().toLowerCase();
+    var fmt = browseFormat ? browseFormat.value : 'all';
     var gid = browseGenre.value === '' ? -1 : Number(browseGenre.value);
     var sortBy = browseSort.value;
 
     var list = catalog.movies.filter(function (m) {
+      if (fmt === 'movie' && m.isTv) return false;
+      if (fmt === 'tv' && !m.isTv) return false;
       if (gid >= 0 && !m.gSet.has(gid)) return false;
       if (q && m.searchTitle.indexOf(q) < 0 && m.searchPeople.indexOf(q) < 0) return false;
       return true;
@@ -667,13 +790,16 @@
       list = list.filter(function (m) { return m.iv < 180000 && m.ir >= 7.3; });
       list.sort(function (a, b) { return (b.ir - a.ir) || (a.iv - b.iv); });
     } else if (sortBy === 'short') {
-      list = list.filter(function (m) { return m.rt >= 60 && m.rt <= 105; });
+      list = list.filter(function (m) {
+        return m.isTv ? (m.rt > 0 && m.rt <= 38) : (m.rt >= 60 && m.rt <= 105);
+      });
       list.sort(function (a, b) { return b.bq - a.bq; });
     } else {
       list.sort(function (a, b) { return b.bq - a.bq; });
     }
 
-    browseSub.textContent = list.length.toLocaleString() + ' films matching archive view · sorted by ' + browseSort.options[browseSort.selectedIndex].text;
+    var noun = fmt === 'tv' ? 'TV shows' : (fmt === 'movie' ? 'movies' : 'movies & TV shows');
+    browseSub.textContent = list.length.toLocaleString() + ' ' + noun + ' matching archive view · sorted by ' + browseSort.options[browseSort.selectedIndex].text;
     var slice = list.slice(0, browseShown);
     browseGrid.innerHTML = slice.map(function (m) {
       return renderMovieCard({ movie: m, reasons: [] }, { hideDismiss: true });
@@ -681,7 +807,7 @@
     browseMoreWrap.hidden = slice.length >= list.length;
   }
 
-  /* ---------- Movie Detail Modal ---------- */
+  /* ---------- Movie / Show Detail Modal ---------- */
   function openDetailModal(movieId) {
     var m = catalog.byId[Number(movieId)];
     if (!m) return;
@@ -717,12 +843,24 @@
         '<button type="button" class="sim-card" data-open-detail="' + s.movie.id + '">' +
           '<img src="' + esc(s.movie.p) + '" alt="' + esc(s.movie.t) + '" loading="lazy">' +
           '<span class="sim-title">' + esc(s.movie.t) + '</span>' +
-          '<span class="sim-sub">' + s.matchPct + '% · ★ ' + s.movie.ir.toFixed(1) + '</span>' +
+          '<span class="sim-sub">' + s.matchPct + '% · ★ ' + s.movie.ir.toFixed(1) + (s.movie.isTv ? ' · TV' : '') + '</span>' +
         '</button>'
       );
     }).join('');
 
     var langName = LANG_NAMES[m.lang] || m.lang.toUpperCase();
+    var statusInfo = tvStatusInfo(m);
+    var tvMetaHtml = '';
+    if (m.isTv) {
+      if (m.tvKind === 2) {
+        tvMetaHtml += '<span>· Miniseries' + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      } else if (m.seasons) {
+        tvMetaHtml += '<span>· ' + m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons') + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      }
+      if (m.rt) tvMetaHtml += '<span>· ' + m.rt + 'm/ep</span>';
+    } else if (m.rt) {
+      tvMetaHtml += '<span>· ' + formatRuntime(m.rt) + '</span>';
+    }
 
     dmContent.innerHTML =
       '<div class="dm-hero">' +
@@ -731,11 +869,17 @@
         '<div class="dm-grid">' +
           '<img class="dm-poster" src="' + esc(m.p) + '" alt="' + esc(m.t) + '">' +
           '<div class="spot-copy">' +
+            (m.isTv ? (
+              '<div class="spot-top-row">' +
+                '<span class="spot-format-pill">' + (m.tvKind === 2 ? 'Miniseries' : 'TV Series') + '</span>' +
+                (statusInfo && m.tvKind !== 2 ? ('<span class="spot-format-pill ' + statusInfo.cls + '">' + esc(statusInfo.label) + '</span>') : '') +
+              '</div>'
+            ) : '') +
             '<h2 class="spot-title" id="dm-title">' + esc(m.t) + '</h2>' +
             (m.tl ? ('<p class="spot-tagline">“' + esc(m.tl) + '”</p>') : '') +
             '<div class="meta-strip">' +
-              '<span>' + esc(m.y) + '</span>' +
-              (m.rt ? ('<span>· ' + formatRuntime(m.rt) + '</span>') : '') +
+              '<span>' + esc(formatYearSpan(m)) + '</span>' +
+              tvMetaHtml +
               (m.mpaa !== 'NR' ? ('<span class="meta-pill">' + esc(m.mpaa) + '</span>') : '') +
               '<span>· ' + esc(langName) + '</span>' +
               '<span class="imdb-chip">IMDb ' + m.ir.toFixed(1) + ' (' + formatVotes(m.iv) + ')</span>' +
@@ -748,7 +892,7 @@
             '<div class="spot-actions">' +
               '<button type="button" class="btn btn-primary" data-open-rate="' + m.id + '">' + (seenRec ? ('Your Rating: ' + seenRec.r + '★ · Edit') : 'Mark Seen & Rate') + '</button>' +
               '<button type="button" class="btn btn-subtle' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? '✓ On Watchlist' : '+ Want to See') + '</button>' +
-              '<button type="button" class="btn btn-subtle" data-add-seed="' + m.id + '">Find Movies Like This</button>' +
+              '<button type="button" class="btn btn-subtle" data-add-seed="' + m.id + '">Find Similar Titles</button>' +
               (m.tc ? ('<a class="btn btn-ghost" href="https://www.imdb.com/title/' + esc(m.tc) + '/" target="_blank" rel="noopener">IMDb ↗</a>') : '') +
             '</div>' +
           '</div>' +
@@ -756,16 +900,16 @@
       '</div>' +
       '<div class="dm-body">' +
         '<div>' +
-          '<h3 class="fg-label" style="margin:0 0 10px;">Film Craft DNA</h3>' +
+          '<h3 class="fg-label" style="margin:0 0 10px;">' + (m.isTv ? 'Series Craft DNA' : 'Film Craft DNA') + '</h3>' +
           '<div class="breakdown-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">' + craftHtml + '</div>' +
         '</div>' +
         '<div class="credits-grid">' +
-          (m.d.length ? ('<div class="credit-block"><h4>Directed By (click to filter)</h4><div class="person-links">' + personButtons(m.d, 'person', 'Director') + '</div></div>') : '') +
+          (m.d.length ? ('<div class="credit-block"><h4>' + (m.isTv ? 'Created / Directed By (click to filter)' : 'Directed By (click to filter)') + '</h4><div class="person-links">' + personButtons(m.d, 'person', m.isTv ? 'Creator' : 'Director') + '</div></div>') : '') +
           (m.c.length ? ('<div class="credit-block"><h4>Starring</h4><div class="person-links">' + personButtons(m.c.slice(0, 6), 'person', 'Actor') + '</div></div>') : '') +
           (m.cp.length ? ('<div class="credit-block"><h4>Music &amp; Score</h4><div class="person-links">' + personButtons(m.cp, 'person', 'Composer') + '</div></div>') : '') +
           (m.dp.length ? ('<div class="credit-block"><h4>Cinematography</h4><div class="person-links">' + personButtons(m.dp, 'person', 'Cinematographer') + '</div></div>') : '') +
           (m.w.length ? ('<div class="credit-block"><h4>Written By</h4><div class="person-links">' + personButtons(m.w.slice(0, 3), 'person', 'Writer') + '</div></div>') : '') +
-          (m.st.length ? ('<div class="credit-block"><h4>Studios</h4><div class="person-links">' + personButtons(m.st, 'studio', 'Studio') + '</div></div>') : '') +
+          (m.st.length ? ('<div class="credit-block"><h4>' + (m.isTv ? 'Network / Studio' : 'Studios') + '</h4><div class="person-links">' + personButtons(m.st, 'studio', m.isTv ? 'Network' : 'Studio') + '</div></div>') : '') +
         '</div>' +
         '<div>' +
           '<h3 class="fg-label" style="margin:0 0 12px;">6 Closest Matches To ' + esc(m.t) + '</h3>' +
@@ -787,10 +931,19 @@
     rateDraft.likes = new Set(existing ? (existing.likes || []) : []);
     rateDraft.dislikes = new Set(existing ? (existing.dislikes || []) : []);
 
+    if (rmEyebrow) rmEyebrow.textContent = m.isTv ? (m.tvKind === 2 ? 'Log & Rate Miniseries' : 'Log & Rate TV Show') : 'Log & Rate Movie';
     rmPoster.src = m.p || '';
     rmPoster.alt = m.t;
     rmTitle.textContent = m.t;
-    rmMeta.textContent = m.y + (m.directors[0] ? (' · Dir. ' + m.directors[0]) : '') + ' · IMDb ' + m.ir.toFixed(1);
+    if (m.isTv) {
+      var parts = [formatYearSpan(m)];
+      if (m.seasons) parts.push(m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons'));
+      if (m.studios[0]) parts.push(m.studios[0]);
+      parts.push('IMDb ' + m.ir.toFixed(1));
+      rmMeta.textContent = parts.join(' · ');
+    } else {
+      rmMeta.textContent = m.y + (m.directors[0] ? (' · Dir. ' + m.directors[0]) : '') + ' · IMDb ' + m.ir.toFixed(1);
+    }
     rmNote.value = existing ? (existing.note || '') : '';
     rmRemove.hidden = !existing;
 
@@ -820,7 +973,7 @@
       omniDropdown.hidden = true;
       return;
     }
-    var res = engine.searchCatalog(catalog, q, { maxMovies: 6, maxEntities: 5 });
+    var res = engine.searchCatalog(catalog, q, { maxMovies: 7, maxEntities: 5 });
     if (!res.movies.length && !res.entities.length) {
       omniDropdown.innerHTML = '<div class="dd-section-label">No matches found for "' + esc(q) + '"</div>';
       omniDropdown.hidden = false;
@@ -828,14 +981,17 @@
     }
     var html = '';
     if (res.movies.length) {
-      html += '<div class="dd-section-label">Movies</div>';
+      html += '<div class="dd-section-label">Movies &amp; TV Shows</div>';
       html += res.movies.map(function (m) {
+        var extra = m.isTv
+          ? (m.studios[0] || m.directors[0] || '')
+          : (m.directors[0] || '');
         return (
           '<div class="dd-item" data-open-detail="' + m.id + '">' +
             '<img class="dd-thumb" src="' + esc(m.p) + '" alt="">' +
             '<div class="dd-copy">' +
-              '<span class="dd-title">' + esc(m.t) + ' (' + esc(m.y) + ')</span>' +
-              '<span class="dd-sub">★ ' + m.ir.toFixed(1) + ' · ' + esc(m.genres.slice(0, 2).join(', ')) + (m.directors[0] ? (' · ' + esc(m.directors[0])) : '') + '</span>' +
+              '<span class="dd-title">' + esc(m.t) + tvInlinePillHtml(m) + ' (' + esc(formatYearSpan(m)) + ')</span>' +
+              '<span class="dd-sub">★ ' + m.ir.toFixed(1) + ' · ' + esc(m.genres.slice(0, 2).join(', ')) + (extra ? (' · ' + esc(extra)) : '') + '</span>' +
             '</div>' +
             '<div class="dd-quick-actions">' +
               '<button type="button" class="dd-mini-btn" data-open-rate="' + m.id + '">Rate</button>' +
@@ -846,13 +1002,13 @@
       }).join('');
     }
     if (res.entities.length) {
-      html += '<div class="dd-section-label">Directors, Actors, Composers &amp; Studios</div>';
+      html += '<div class="dd-section-label">Directors, Creators, Actors &amp; Networks</div>';
       html += res.entities.map(function (e) {
         return (
           '<button type="button" class="dd-item" data-pick-entity-type="' + esc(e.type) + '" data-pick-entity-id="' + e.id + '" data-pick-entity-role="' + esc(e.role) + '">' +
             '<div class="dd-copy">' +
               '<span class="dd-title">' + esc(e.name) + '</span>' +
-              '<span class="dd-sub">' + e.count + ' film' + (e.count === 1 ? '' : 's') + ' in archive</span>' +
+              '<span class="dd-sub">' + e.count + ' title' + (e.count === 1 ? '' : 's') + ' in archive</span>' +
             '</div>' +
             '<span class="dd-entity-badge">' + esc(e.role) + '</span>' +
           '</button>'
@@ -865,19 +1021,20 @@
 
   function renderMovieTypeahead(menuEl, q, actionAttr) {
     if (!q.trim()) { menuEl.hidden = true; return; }
-    var res = engine.searchCatalog(catalog, q, { maxMovies: 7, maxEntities: 0 });
+    var res = engine.searchCatalog(catalog, q, { maxMovies: 8, maxEntities: 0 });
     if (!res.movies.length) {
-      menuEl.innerHTML = '<div class="dd-section-label">No matching films</div>';
+      menuEl.innerHTML = '<div class="dd-section-label">No matching titles</div>';
       menuEl.hidden = false;
       return;
     }
     menuEl.innerHTML = res.movies.map(function (m) {
+      var extra = m.isTv ? (m.studios[0] || m.directors[0] || m.genres[0] || '') : (m.directors[0] || m.genres[0] || '');
       return (
         '<button type="button" class="dd-item" data-' + actionAttr + '="' + m.id + '">' +
           '<img class="dd-thumb" src="' + esc(m.p) + '" alt="">' +
           '<div class="dd-copy">' +
-            '<span class="dd-title">' + esc(m.t) + ' (' + esc(m.y) + ')</span>' +
-            '<span class="dd-sub">★ ' + m.ir.toFixed(1) + ' · ' + esc(m.directors[0] || m.genres[0] || '') + '</span>' +
+            '<span class="dd-title">' + esc(m.t) + tvInlinePillHtml(m) + ' (' + esc(formatYearSpan(m)) + ')</span>' +
+            '<span class="dd-sub">★ ' + m.ir.toFixed(1) + ' · ' + esc(extra) + '</span>' +
           '</div>' +
         '</button>'
       );
@@ -889,7 +1046,7 @@
     if (!q.trim()) { peopleMenu.hidden = true; return; }
     var res = engine.searchCatalog(catalog, q, { maxMovies: 0, maxEntities: 8 });
     if (!res.entities.length) {
-      peopleMenu.innerHTML = '<div class="dd-section-label">No matching person or studio</div>';
+      peopleMenu.innerHTML = '<div class="dd-section-label">No matching person, studio, or network</div>';
       peopleMenu.hidden = false;
       return;
     }
@@ -898,7 +1055,7 @@
         '<button type="button" class="dd-item" data-pick-entity-type="' + esc(e.type) + '" data-pick-entity-id="' + e.id + '" data-pick-entity-role="' + esc(e.role) + '">' +
           '<div class="dd-copy">' +
             '<span class="dd-title">' + esc(e.name) + '</span>' +
-            '<span class="dd-sub">' + e.count + ' films</span>' +
+            '<span class="dd-sub">' + e.count + ' title' + (e.count === 1 ? '' : 's') + '</span>' +
           '</div>' +
           '<span class="dd-entity-badge">' + esc(e.role) + '</span>' +
         '</button>'
@@ -1047,6 +1204,41 @@
   document.getElementById('brand-home').addEventListener('click', function (e) {
     e.preventDefault();
     setView('discover');
+  });
+
+  /* Format switcher (both rail and results bar) */
+  function setFormatFilter(fmt) {
+    if (!fmt || filters.format === fmt) return;
+    filters.format = fmt;
+    if (fmt !== 'tv') {
+      filters.seasons = 'any';
+      filters.finishedOnly = false;
+    }
+    recLimit = 37;
+    syncFilterUi();
+    renderDiscover();
+  }
+  formatSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-fmt]');
+    if (b) setFormatFilter(b.dataset.fmt);
+  });
+  if (quickFormatSeg) {
+    quickFormatSeg.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-fmt]');
+      if (b) setFormatFilter(b.dataset.fmt);
+    });
+  }
+  seasonsSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-sn]');
+    if (!b) return;
+    filters.seasons = b.dataset.sn;
+    syncFilterUi();
+    renderDiscover();
+  });
+  toggleFinishedOnly.addEventListener('change', function () {
+    filters.finishedOnly = toggleFinishedOnly.checked;
+    syncFilterUi();
+    renderDiscover();
   });
 
   /* Search inputs */
@@ -1218,7 +1410,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = 'movie-taste-profile.json';
     a.click();
-    showToast('Exported your Cinema DNA profile');
+    showToast('Exported your Taste DNA profile');
   });
   inputImportProfile.addEventListener('change', function () {
     var file = inputImportProfile.files && inputImportProfile.files[0];
@@ -1227,7 +1419,7 @@
     fr.onload = function () {
       try {
         store.importJson(fr.result);
-        showToast('Imported your movie profile!');
+        showToast('Imported your movie & TV profile!');
       } catch (err) {
         showToast('Could not read profile JSON');
       }
@@ -1237,11 +1429,12 @@
   });
   btnClearDismissed.addEventListener('click', function () {
     store.clearDismissed();
-    showToast('Restored all dismissed movies');
+    showToast('Restored all dismissed titles');
   });
 
   /* Browse controls */
   browseSearch.addEventListener('input', function () { browseShown = 48; renderBrowseView(); });
+  if (browseFormat) browseFormat.addEventListener('change', function () { browseShown = 48; renderBrowseView(); });
   browseGenre.addEventListener('change', function () { browseShown = 48; renderBrowseView(); });
   browseSort.addEventListener('change', function () { browseShown = 48; renderBrowseView(); });
   btnBrowseMore.addEventListener('click', function () { browseShown += 48; renderBrowseView(); });
@@ -1325,14 +1518,15 @@
   /* ---------- Bootstrap Catalog ---------- */
   async function boot() {
     try {
-      bootLoaderText.textContent = 'Loading 5,300+ films & Cinema DNA…';
-      var res = await fetch('data/movies.json?v=1');
+      bootLoaderText.textContent = 'Loading movies & TV shows archive…';
+      var res = await fetch('data/movies.json?v=2');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       var raw = await res.json();
 
-      bootLoaderText.textContent = 'Indexing directors, actors, composers & keywords…';
+      bootLoaderText.textContent = 'Indexing directors, creators, actors, networks & keywords…';
       catalog = engine.hydrateCatalog(raw);
-      catalogMeta.textContent = catalog.count.toLocaleString() + ' films · 1920–2026';
+      store.bindCatalog(catalog);
+      catalogMeta.textContent = catalog.movieCount.toLocaleString() + ' movies · ' + catalog.showCount.toLocaleString() + ' shows';
 
       buildFilterControls();
       syncCounts();
@@ -1344,12 +1538,18 @@
       /* Clean debug handle for automated end-to-end verification */
       window.__movie = {
         getCatalogCount: function () { return catalog ? catalog.count : 0; },
+        getMovieCount: function () { return catalog ? catalog.movieCount : 0; },
+        getShowCount: function () { return catalog ? catalog.showCount : 0; },
         getLastOutput: function () { return lastRecOutput; },
         getFilters: function () { return filters; },
         getStore: function () { return store; },
-        findMovieId: function (title) {
+        findMovieId: function (title, isTv) {
           var q = title.toLowerCase();
-          var m = catalog.movies.find(function (x) { return x.t.toLowerCase() === q; });
+          var m = catalog.movies.find(function (x) {
+            if (x.t.toLowerCase() !== q) return false;
+            if (typeof isTv === 'boolean' && x.isTv !== isTv) return false;
+            return true;
+          });
           return m ? m.id : -1;
         },
         setView: setView,
@@ -1357,7 +1557,7 @@
         openRate: openRateModal
       };
     } catch (err) {
-      bootLoaderText.textContent = 'Could not load cinema archive: ' + (err.message || err);
+      bootLoaderText.textContent = 'Could not load movies & TV archive: ' + (err.message || err);
     }
   }
 

@@ -1,17 +1,18 @@
-/* MOVIE — Persistent User Taste Profile Store
+/* MOVIE — Persistent User Taste Profile Store (v2: stable IMDb ID persistence across catalog expansions)
    Manages:
-   - Seen films with 0.5★–5.0★ half-star ratings + per-film "What you liked / disliked" aspect tags
+   - Seen movies & TV shows with 0.5★–5.0★ half-star ratings + per-title "What you liked / disliked" aspect tags
    - Watchlist ("Want to See") — doubles as both a saved list AND a gentle taste-intent signal
-   - Dismissed ("Not Interested") — excludes films & supplies a mild negative cluster signal
-   - Active filter & taste-seed state + clean JSON export/import backup */
+   - Dismissed ("Not Interested") — excludes titles & supplies a mild negative cluster signal
+   - Persists under stable IMDb tconst IDs so adding new movies/shows never shifts user ratings */
 window.MOVIE = window.MOVIE || {};
 
 (function () {
   'use strict';
 
-  var STORAGE_KEY = 'landrcy_movie_profile_v1';
+  var STORAGE_KEY_V2 = 'landrcy_movie_profile_v2';
+  var STORAGE_KEY_V1 = 'landrcy_movie_profile_v1';
 
-  /* 12 craft & feel dimensions users can check for ANY movie they rate */
+  /* 12 craft & feel dimensions users can check for ANY movie or TV show they rate */
   var ASPECTS = [
     { id: 'story',     label: 'Story & Plot',          short: 'Story' },
     { id: 'twists',    label: 'Mind-Bending / Twists', short: 'Twists' },
@@ -29,12 +30,10 @@ window.MOVIE = window.MOVIE || {};
 
   function defaultData() {
     return {
-      version: 1,
-      /* Map of movieId (string) -> { r: 0.5..5.0, likes: [aspectId...], dislikes: [aspectId...], note: '', ts: epochMs } */
+      version: 2,
+      /* Runtime maps keyed by catalog numeric id (string) for fast engine lookups */
       seen: {},
-      /* Array of movieId (number) */
       watchlist: [],
-      /* Map of movieId (string) -> epochMs */
       dismissed: {}
     };
   }
@@ -42,23 +41,95 @@ window.MOVIE = window.MOVIE || {};
   function createStore() {
     var data = defaultData();
     var listeners = [];
+    var boundCatalog = null;
+    var pendingRaw = null;
+
+    function resolveTcToId(key) {
+      if (!boundCatalog) return null;
+      var s = String(key || '');
+      if (s.indexOf('tt') === 0) {
+        var m = boundCatalog.byTc.get(s);
+        return m ? m.id : null;
+      }
+      var num = Number(s);
+      return (!isNaN(num) && boundCatalog.byId[num]) ? num : null;
+    }
+
+    function idToStableKey(id) {
+      if (boundCatalog && boundCatalog.byId[Number(id)] && boundCatalog.byId[Number(id)].tc) {
+        return boundCatalog.byId[Number(id)].tc;
+      }
+      return String(id);
+    }
+
+    function hydrateParsed(parsed) {
+      var next = defaultData();
+      if (!parsed || typeof parsed !== 'object') return next;
+      if (parsed.seen && typeof parsed.seen === 'object') {
+        Object.keys(parsed.seen).forEach(function (k) {
+          var id = boundCatalog ? resolveTcToId(k) : (isNaN(Number(k)) ? null : Number(k));
+          if (id !== null) next.seen[String(id)] = parsed.seen[k];
+        });
+      }
+      if (Array.isArray(parsed.watchlist)) {
+        var wlSeen = new Set();
+        parsed.watchlist.forEach(function (k) {
+          var id = boundCatalog ? resolveTcToId(k) : (isNaN(Number(k)) ? null : Number(k));
+          if (id !== null && !wlSeen.has(id)) {
+            wlSeen.add(id);
+            next.watchlist.push(id);
+          }
+        });
+      }
+      if (parsed.dismissed && typeof parsed.dismissed === 'object') {
+        Object.keys(parsed.dismissed).forEach(function (k) {
+          var id = boundCatalog ? resolveTcToId(k) : (isNaN(Number(k)) ? null : Number(k));
+          if (id !== null) next.dismissed[String(id)] = parsed.dismissed[k];
+        });
+      }
+      return next;
+    }
+
+    function serializeStable() {
+      var out = { version: 2, seen: {}, watchlist: [], dismissed: {} };
+      Object.keys(data.seen).forEach(function (idStr) {
+        out.seen[idToStableKey(idStr)] = data.seen[idStr];
+      });
+      data.watchlist.forEach(function (id) {
+        out.watchlist.push(idToStableKey(id));
+      });
+      Object.keys(data.dismissed).forEach(function (idStr) {
+        out.dismissed[idToStableKey(idStr)] = data.dismissed[idStr];
+      });
+      return out;
+    }
 
     function load() {
       try {
-        var raw = localStorage.getItem(STORAGE_KEY);
+        var raw = localStorage.getItem(STORAGE_KEY_V2) || localStorage.getItem(STORAGE_KEY_V1);
         if (!raw) return;
-        var parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          data.seen = (parsed.seen && typeof parsed.seen === 'object') ? parsed.seen : {};
-          data.watchlist = Array.isArray(parsed.watchlist) ? parsed.watchlist : [];
-          data.dismissed = (parsed.dismissed && typeof parsed.dismissed === 'object') ? parsed.dismissed : {};
+        pendingRaw = JSON.parse(raw);
+        if (boundCatalog) {
+          data = hydrateParsed(pendingRaw);
+          pendingRaw = null;
         }
       } catch (e) {}
     }
 
+    function bindCatalog(catalog) {
+      boundCatalog = catalog;
+      if (pendingRaw) {
+        data = hydrateParsed(pendingRaw);
+        pendingRaw = null;
+        try {
+          localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(serializeStable()));
+        } catch (e) {}
+      }
+    }
+
     function save() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(serializeStable()));
       } catch (e) {}
       for (var i = 0; i < listeners.length; i++) {
         try { listeners[i](data); } catch (err) {}
@@ -92,7 +163,6 @@ window.MOVIE = window.MOVIE || {};
         note: typeof note === 'string' ? note.trim().slice(0, 240) : (prev.note || ''),
         ts: Date.now()
       };
-      /* Remove from watchlist & dismissed once marked seen */
       var wIdx = data.watchlist.indexOf(Number(id));
       if (wIdx >= 0) data.watchlist.splice(wIdx, 1);
       delete data.dismissed[key];
@@ -149,18 +219,13 @@ window.MOVIE = window.MOVIE || {};
     }
 
     function exportJson() {
-      return JSON.stringify(data, null, 2);
+      return JSON.stringify(serializeStable(), null, 2);
     }
 
     function importJson(text) {
       var parsed = JSON.parse(text);
       if (!parsed || typeof parsed !== 'object') throw new Error('Invalid profile file');
-      data = {
-        version: 1,
-        seen: (parsed.seen && typeof parsed.seen === 'object') ? parsed.seen : {},
-        watchlist: Array.isArray(parsed.watchlist) ? parsed.watchlist.map(Number).filter(function (n) { return !isNaN(n); }) : [],
-        dismissed: (parsed.dismissed && typeof parsed.dismissed === 'object') ? parsed.dismissed : {}
-      };
+      data = hydrateParsed(parsed);
       save();
     }
 
@@ -176,6 +241,7 @@ window.MOVIE = window.MOVIE || {};
 
     return {
       ASPECTS: ASPECTS,
+      bindCatalog: bindCatalog,
       getData: function () { return data; },
       subscribe: subscribe,
       getSeen: getSeen,
