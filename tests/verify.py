@@ -323,9 +323,77 @@ def main():
         check("Browse Archive Books Only + Newest (2026) filter works cleanly",
               browse_bk["allBookBadges"] and "2026" in browse_bk["firstMeta"], str(browse_bk))
 
+        # Test 8: Per-Person Uniqueness, Multi-Profile Switcher, Shuffle & Share Link Roundtrip
+        page.click('#nav-tabs button[data-view="discover"]')
+        page.wait_for_timeout(300)
+        share_hash = page.evaluate("() => window.__movie.getStore().encodeShareHash()")
+        check("Shareable personal profile link encodes compact #p= hash", share_hash.startswith("#p=") and len(share_hash) > 20, f"len={len(share_hash)}")
+
+        # Open Profile Switcher & create new isolated person "Alex"
+        page.click("#btn-profile-menu")
+        page.wait_for_timeout(250)
+        page.screenshot(path=os.path.join(SHOTS, "07_profile_switcher.png"))
+        page.fill("#new-profile-input", "Alex")
+        page.click("#btn-create-profile")
+        page.wait_for_timeout(450)
+        alex_state = page.evaluate("""() => {
+          const p = window.__movie.getActiveProfile();
+          const c = window.__movie.getStore().getCounts();
+          const top5 = window.__movie.getLastOutput().results.slice(0, 5).map(r => r.movie.t);
+          return { name: p.name, seed: p.seed, seen: c.seen, wl: c.watchlist, top5 };
+        }""")
+        check("Creating new profile 'Alex' isolates ratings (0 seen, 0 saved) cleanly",
+              alex_state["name"] == "Alex" and alex_state["seen"] == 0 and alex_state["wl"] == 0, str(alex_state))
+
+        # Test Shuffle button changes lineup deterministically
+        seed_before = alex_state["seed"]
+        top_before = alex_state["top5"]
+        page.click("#btn-results-shuffle")
+        page.wait_for_timeout(350)
+        after_shuf = page.evaluate("""() => ({
+          seed: window.__movie.getActiveProfile().seed,
+          top5: window.__movie.getLastOutput().results.slice(0, 5).map(r => r.movie.t)
+        })""")
+        check("Shuffle button rolls a fresh unique seed & refreshes picks",
+              after_shuf["seed"] != seed_before and after_shuf["top5"] != top_before,
+              f"{top_before[:2]} -> {after_shuf['top5'][:2]}")
+
+        # Verify two brand-new visitors (separate incognito contexts) get DIFFERENT unique seeds & lineups!
+        vctx1 = br.new_context(viewport={"width": 1366, "height": 860})
+        vp1 = vctx1.new_page()
+        vp1.goto(url, wait_until="domcontentloaded")
+        vp1.wait_for_function("() => window.__movie && window.__movie.getCatalogCount() > 0", timeout=25000)
+        vis1 = vp1.evaluate("() => ({ seed: window.__movie.getActiveProfile().seed, top5: window.__movie.getLastOutput().results.slice(0, 5).map(r => r.movie.t), topIr: window.__movie.getLastOutput().results[0].movie.ir })")
+
+        vctx2 = br.new_context(viewport={"width": 1366, "height": 860})
+        vp2 = vctx2.new_page()
+        vp2.goto(url, wait_until="domcontentloaded")
+        vp2.wait_for_function("() => window.__movie && window.__movie.getCatalogCount() > 0", timeout=25000)
+        vis2 = vp2.evaluate("() => ({ seed: window.__movie.getActiveProfile().seed, top5: window.__movie.getLastOutput().results.slice(0, 5).map(r => r.movie.t), topIr: window.__movie.getLastOutput().results[0].movie.ir })")
+
+        check("Two brand-new visitors get unique personal seeds & distinct acclaimed top lineups",
+              vis1["seed"] != vis2["seed"] and vis1["top5"] != vis2["top5"] and vis1["topIr"] >= 8.0 and vis2["topIr"] >= 8.0,
+              f"vis1={vis1['top5'][:2]} (★{vis1['topIr']}) vs vis2={vis2['top5'][:2]} (★{vis2['topIr']})")
+
+        # Open share_hash in visitor 2 -> imports cleanly into separate Shared profile without clobbering!
+        vp2.goto(url + share_hash, wait_until="domcontentloaded")
+        vp2.wait_for_function("() => window.__movie && window.__movie.getCatalogCount() > 0", timeout=25000)
+        vp2.wait_for_timeout(400)
+        shared_res = vp2.evaluate("""() => ({
+          name: window.__movie.getActiveProfile().name,
+          seen: window.__movie.getStore().getCounts().seen,
+          profiles: window.__movie.getStore().listProfiles().length,
+          hashCleared: window.location.hash === ''
+        })""")
+        check("Opening personal #p= share link loads into its own separate profile with ratings intact",
+              "Shared" in shared_res["name"] and shared_res["seen"] == 2 and shared_res["profiles"] == 2 and shared_res["hashCleared"],
+              str(shared_res))
+        vctx1.close()
+        vctx2.close()
+
         check("Desktop zero console/page/same-origin errors", len(errors) == 0, str(errors))
 
-        # Test 8: Mobile 390x844
+        # Test 9: Mobile 390x844
         mctx = br.new_context(viewport={"width": 390, "height": 844})
         mpage = mctx.new_page()
         mpage.on("pageerror", lambda e: mob_errors.append(f"pageerror: {e}"))
@@ -334,7 +402,7 @@ def main():
         mpage.wait_for_function("() => window.__movie && window.__movie.getCatalogCount() > 0", timeout=25000)
         mpage.wait_for_timeout(1000)
         mob_overflow = mpage.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
-        check("Mobile 390x844: zero horizontal overflow with 3-section deck", mob_overflow)
+        check("Mobile 390x844: zero horizontal overflow with 3-section deck & Profile pill", mob_overflow)
         mpage.screenshot(path=os.path.join(SHOTS, "06_mobile_3sections.png"))
         mpage.click('#medium-tabs button[data-fmt="book"]')
         mpage.wait_for_timeout(400)

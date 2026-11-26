@@ -356,6 +356,207 @@ button {
   color: #14120f;
 }
 
+/* Profile Switcher */
+.profile-switcher {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.profile-pill {
+  height: 38px;
+  padding: 0 11px 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(245, 239, 230, 0.05);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+  white-space: nowrap;
+}
+
+.profile-pill:hover {
+  border-color: var(--gold-line);
+  background: rgba(224, 159, 62, 0.11);
+}
+
+.prof-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-line);
+  color: var(--gold);
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 0.85rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.prof-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prof-caret {
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.profile-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 65;
+  width: min(310px, calc(100vw - 24px));
+  background: #1b1814;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-lg);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pm-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pm-title {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  font-weight: 500;
+}
+
+.pm-sub {
+  font-size: 0.71rem;
+  color: var(--ink-muted);
+}
+
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.prof-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.prof-row:hover {
+  background: rgba(245, 239, 230, 0.06);
+}
+
+.prof-row.active {
+  background: var(--gold-soft);
+  border-color: var(--gold-line);
+}
+
+.prof-select-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.prof-row-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.prof-row-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prof-row-meta {
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.prof-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.prof-icon-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  display: grid;
+  place-items: center;
+}
+
+.prof-icon-btn:hover {
+  background: rgba(245, 239, 230, 0.1);
+  color: var(--ink);
+}
+
+.prof-icon-btn.danger:hover {
+  color: var(--crimson);
+}
+
+.prof-create-row {
+  display: flex;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.prof-create-row .field-input {
+  height: 33px;
+  font-size: 0.78rem;
+}
+
+.prof-foot-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.prof-foot-actions .btn {
+  flex: 1 1 auto;
+  padding: 0 10px;
+  font-size: 0.73rem;
+}
+
 /* ---------- Boot Loader ---------- */
 .boot-loader {
   position: fixed;
@@ -2357,10 +2558,25 @@ button {
     display: none;
   }
   .nav-tabs {
+    order: 4;
     width: 100%;
     justify-content: space-between;
     gap: 2px;
     padding: 3px;
+  }
+  .profile-pill {
+    height: 32px;
+    padding: 0 9px 0 4px;
+    font-size: 0.73rem;
+    gap: 5px;
+  }
+  .prof-avatar {
+    width: 22px;
+    height: 22px;
+    font-size: 0.74rem;
+  }
+  .prof-name {
+    max-width: 82px;
   }
   .nav-tab {
     flex: 1 1 auto;

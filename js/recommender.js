@@ -62,6 +62,14 @@ window.MOVIE = window.MOVIE || {};
     return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
 
+  /* Fast deterministic 0..1 mixer so every person / profile gets a unique curated ordering */
+  function hashMix(seed, id) {
+    var x = ((seed | 0) ^ Math.imul((id + 1) | 0, 2654435761)) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 2246822507) >>> 0;
+    x = Math.imul(x ^ (x >>> 13), 3266489909) >>> 0;
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  }
+
   /**
    * Unpacks compact string-interned data/movies.json into fast indexed runtime catalog.
    */
@@ -700,6 +708,7 @@ window.MOVIE = window.MOVIE || {};
     var discovery = typeof filters.discovery === 'number' ? filters.discovery : 45; /* 0..100 */
     var watchlistOnly = !!filters.watchlistOnly;
     var includeSeen = !!filters.includeSeen;
+    var profileSeed = Number(filters.profileSeed) || 0;
     var queryNorm = normStr(filters.quickSearch || '').trim();
 
     /* Mood ID indices for fast check */
@@ -961,8 +970,19 @@ window.MOVIE = window.MOVIE || {};
       var effBq = (formatFilter === 'all' && m.isTv) ? Math.max(0, m.bq - 0.04) : m.bq;
       var qualScore = effBq + gemCurve;
 
-      /* (H) Watchlist Bonus */
+      /* (H) Watchlist Bonus & Per-Profile Unique Discovery Spread (quality-gated so every visitor gets unique certified favorites!) */
       var wlBoost = (!watchlistOnly && wlSet.has(m.id)) ? 0.06 : 0;
+      var personalSpread = 0;
+      if (profileSeed > 0) {
+        if (model.hasPersonalSignals) {
+          personalSpread = hashMix(profileSeed, m.id) * 0.015;
+        } else {
+          var eliteVotes = m.isBook ? 85000 : (m.isTv ? 45000 : 120000);
+          var eliteGate = (effBq >= 0.74 && m.iv >= eliteVotes) ? 1.0
+            : (effBq >= 0.62 && m.iv >= 25000 ? 0.45 : 0.08);
+          personalSpread = hashMix(profileSeed, m.id) * 0.28 * eliteGate;
+        }
+      }
 
       var totalScore;
       if (model.hasPersonalSignals) {
@@ -978,7 +998,8 @@ window.MOVIE = window.MOVIE || {};
           gemCurve * 0.95 +
           explicitGenreBoost +
           explicitPeopleBoost +
-          wlBoost;
+          wlBoost +
+          personalSpread;
       } else {
         totalScore =
           qualScore * 1.35 +
@@ -986,7 +1007,8 @@ window.MOVIE = window.MOVIE || {};
           explicitGenreBoost * 1.2 +
           explicitPeopleBoost * 1.4 +
           (m.mc >= 75 ? 0.08 : 0) +
-          wlBoost;
+          wlBoost +
+          personalSpread;
       }
 
       candidates.push({
@@ -1314,6 +1336,7 @@ window.MOVIE = window.MOVIE || {};
   window.MOVIE.engine = {
     ASPECT_KEYS: ASPECT_KEYS,
     ASPECT_LABELS: ASPECT_LABELS,
+    hashMix: hashMix,
     hydrateCatalog: hydrateCatalog,
     recommend: recommend,
     findSimilarMovies: findSimilarMovies,

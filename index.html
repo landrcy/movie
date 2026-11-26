@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=3">
+  <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
   <div class="film-grain" aria-hidden="true"></div>
@@ -45,6 +45,30 @@
         <button type="button" class="nav-tab" data-view="watchlist">Saved <span class="tab-count" id="nav-wl-count">0</span></button>
         <button type="button" class="nav-tab" data-view="browse">Browse</button>
       </nav>
+
+      <!-- Per-Person Profile Switcher -->
+      <div class="profile-switcher" id="profile-switcher">
+        <button type="button" class="profile-pill" id="btn-profile-menu" aria-haspopup="true" aria-expanded="false" title="Switch person or create a new unique profile">
+          <span class="prof-avatar" id="active-profile-avatar">M</span>
+          <span class="prof-name" id="active-profile-name">My Profile</span>
+          <span class="prof-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="profile-menu" id="profile-menu" hidden>
+          <div class="pm-head">
+            <span class="pm-title">Personal Profiles</span>
+            <span class="pm-sub">Each person gets their own unique taste &amp; picks</span>
+          </div>
+          <div class="profile-list" id="profile-list"></div>
+          <div class="prof-create-row">
+            <input type="text" id="new-profile-input" class="field-input" maxlength="28" placeholder="New person's name…" aria-label="New profile name">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-create-profile">+ New</button>
+          </div>
+          <div class="prof-foot-actions">
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-copy-profile-link" title="Copy a personal link to load this profile on another device or share with a friend">Copy My Link</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-shuffle-picks" title="Refresh your unique discovery lineup">Fresh Shuffle</button>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -361,6 +385,9 @@
                 <button type="button" class="qf-btn" data-fmt="book">Books</button>
                 <button type="button" class="qf-btn" data-fmt="all">All</button>
               </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-results-shuffle" title="Roll a fresh unique set of top picks for your profile">
+                Shuffle
+              </button>
               <button type="button" class="btn btn-subtle btn-sm" id="btn-surprise-pick" title="Pick a strong wild-card match from your top 20">
                 Surprise Pick
               </button>
@@ -386,10 +413,11 @@
       <div class="page-wrap">
         <div class="page-head">
           <div>
-            <h2 class="page-title">My Cross-Media Taste DNA</h2>
-            <p class="page-sub">Movies, TV shows, and books you rate all feed one shared taste profile — rate a movie and your book recommendations get sharper, or log books to shape tonight's movie pick.</p>
+            <h2 class="page-title" id="profile-view-heading">My Cross-Media Taste DNA</h2>
+            <p class="page-sub">Movies, TV shows, and books you rate all feed your personal taste profile — private to your browser, with multi-person switching and shareable profile links.</p>
           </div>
           <div class="page-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-profile-share-link">Copy My Profile Link</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-export-profile">Export JSON</button>
             <label class="btn btn-subtle btn-sm" for="input-import-profile">Import JSON<input type="file" id="input-import-profile" accept="application/json" hidden></label>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-clear-dismissed">Restore Dismissed</button>
@@ -532,8 +560,8 @@
   <!-- Toast feedback -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/store.js?v=3"></script>
-  <script src="js/recommender.js?v=3"></script>
-  <script src="js/app.js?v=3"></script>
+  <script src="js/store.js?v=4"></script>
+  <script src="js/recommender.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
 </body>
 </html>

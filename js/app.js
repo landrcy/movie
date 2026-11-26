@@ -56,6 +56,17 @@
   var omniSearch = document.getElementById('omni-search');
   var omniDropdown = document.getElementById('omni-dropdown');
 
+  var profileSwitcher = document.getElementById('profile-switcher');
+  var btnProfileMenu = document.getElementById('btn-profile-menu');
+  var profileMenu = document.getElementById('profile-menu');
+  var activeProfileAvatar = document.getElementById('active-profile-avatar');
+  var activeProfileName = document.getElementById('active-profile-name');
+  var profileList = document.getElementById('profile-list');
+  var newProfileInput = document.getElementById('new-profile-input');
+  var btnCreateProfile = document.getElementById('btn-create-profile');
+  var btnCopyProfileLink = document.getElementById('btn-copy-profile-link');
+  var btnShufflePicks = document.getElementById('btn-shuffle-picks');
+
   var mediumTabs = document.getElementById('medium-tabs');
   var secCountMovie = document.getElementById('sec-count-movie');
   var secCountTv = document.getElementById('sec-count-tv');
@@ -122,6 +133,7 @@
   var spotlightWrap = document.getElementById('spotlight-wrap');
   var resultsHeading = document.getElementById('results-heading');
   var resultsStats = document.getElementById('results-stats');
+  var btnResultsShuffle = document.getElementById('btn-results-shuffle');
   var btnSurprisePick = document.getElementById('btn-surprise-pick');
   var recGrid = document.getElementById('rec-grid');
   var recMoreWrap = document.getElementById('rec-more-wrap');
@@ -129,6 +141,8 @@
   var recEmpty = document.getElementById('rec-empty');
   var btnEmptyReset = document.getElementById('btn-empty-reset');
 
+  var profileViewHeading = document.getElementById('profile-view-heading');
+  var btnProfileShareLink = document.getElementById('btn-profile-share-link');
   var profileAddInput = document.getElementById('profile-add-input');
   var profileAddMenu = document.getElementById('profile-add-menu');
   var dnaPanel = document.getElementById('dna-panel');
@@ -342,6 +356,53 @@
     var c = store.getCounts();
     navSeenCount.textContent = String(c.seen);
     navWlCount.textContent = String(c.watchlist);
+  }
+
+  function syncProfileUi() {
+    var active = store.getActiveProfile();
+    var initial = (active.name || 'M').trim().charAt(0).toUpperCase() || 'M';
+    if (activeProfileAvatar) activeProfileAvatar.textContent = initial;
+    if (activeProfileName) activeProfileName.textContent = active.name;
+    if (profileViewHeading) {
+      profileViewHeading.textContent = active.name === 'My Profile'
+        ? 'My Cross-Media Taste DNA'
+        : (active.name + ' — Cross-Media Taste DNA');
+    }
+    if (!profileList) return;
+    var list = store.listProfiles();
+    profileList.innerHTML = list.map(function (p) {
+      var av = (p.name || 'P').trim().charAt(0).toUpperCase() || 'P';
+      return (
+        '<div class="prof-row' + (p.isActive ? ' active' : '') + '">' +
+          '<button type="button" class="prof-select-btn" data-switch-profile="' + esc(p.id) + '">' +
+            '<span class="prof-avatar">' + esc(av) + '</span>' +
+            '<span class="prof-row-info">' +
+              '<span class="prof-row-name">' + esc(p.name) + '</span>' +
+              '<span class="prof-row-meta">' + p.seenCount + ' rated · ' + p.watchlistCount + ' saved</span>' +
+            '</span>' +
+          '</button>' +
+          '<div class="prof-row-actions">' +
+            '<button type="button" class="prof-icon-btn" data-rename-profile="' + esc(p.id) + '" title="Rename ' + esc(p.name) + '">✎</button>' +
+            (list.length > 1 ? '<button type="button" class="prof-icon-btn danger" data-delete-profile="' + esc(p.id) + '" title="Delete ' + esc(p.name) + '">×</button>' : '') +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function copyPersonalLink() {
+    var hash = store.encodeShareHash();
+    var shareUrl = window.location.origin + window.location.pathname + hash;
+    var active = store.getActiveProfile();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(function () {
+        showToast('Copied personal link for "' + active.name + '"!');
+      }).catch(function () {
+        window.prompt('Copy your personal Recommend link:', shareUrl);
+      });
+    } else {
+      window.prompt('Copy your personal Recommend link:', shareUrl);
+    }
   }
 
   function setView(viewName) {
@@ -630,15 +691,21 @@
     }
     calBar.hidden = false;
 
-    /* Put active section's starters first, followed by cross-media starters so users immediately see all 3 sections connect! */
+    /* Put active section's starters first, shuffled uniquely by this profile's personal seed! */
+    var seed = store.getProfileSeed();
+    function seededSort(ids) {
+      return ids.slice().sort(function (a, b) {
+        return engine.hashMix(seed, a) - engine.hashMix(seed, b);
+      });
+    }
     var ordered = [];
     var used = new Set();
     if (filters.format !== 'all' && catalog.starterIdsByMedia && catalog.starterIdsByMedia[filters.format]) {
-      catalog.starterIdsByMedia[filters.format].slice(0, 5).forEach(function (id) {
-        if (!store.isSeen(id) && !used.has(id)) { ordered.push(id); used.add(id); }
+      seededSort(catalog.starterIdsByMedia[filters.format]).forEach(function (id) {
+        if (!store.isSeen(id) && !used.has(id) && ordered.length < 6) { ordered.push(id); used.add(id); }
       });
     }
-    catalog.starterIds.forEach(function (id) {
+    seededSort(catalog.starterIds).forEach(function (id) {
       if (!store.isSeen(id) && !used.has(id)) { ordered.push(id); used.add(id); }
     });
     var unseenStarters = ordered.slice(0, 12);
@@ -837,7 +904,8 @@
     if (!catalog) return;
     renderCalibration();
 
-    var out = engine.recommend(catalog, store.getData(), filters, recLimit);
+    var effFilters = Object.assign({}, filters, { profileSeed: store.getProfileSeed() });
+    var out = engine.recommend(catalog, store.getData(), effFilters, recLimit);
     lastRecOutput = out;
     updateCrossPulse(out.tasteSummary);
 
@@ -1358,9 +1426,47 @@
     if (!omniDropdown.hidden && !document.getElementById('omni-search-wrap').contains(e.target)) {
       omniDropdown.hidden = true;
     }
+    if (profileMenu && !profileMenu.hidden && profileSwitcher && !profileSwitcher.contains(e.target)) {
+      profileMenu.hidden = true;
+      btnProfileMenu.setAttribute('aria-expanded', 'false');
+    }
     if (!seedMenu.hidden && !seedInput.parentElement.contains(e.target)) seedMenu.hidden = true;
     if (!peopleMenu.hidden && !peopleInput.parentElement.contains(e.target)) peopleMenu.hidden = true;
     if (!profileAddMenu.hidden && !profileAddInput.parentElement.contains(e.target)) profileAddMenu.hidden = true;
+
+    /* Switch / Rename / Delete Profile */
+    var swProf = e.target.closest('[data-switch-profile]');
+    if (swProf) {
+      var pid = swProf.dataset.switchProfile;
+      if (store.switchProfile(pid)) {
+        calDismissed = false;
+        showToast('Switched to "' + store.getActiveProfile().name + '"');
+      }
+      profileMenu.hidden = true;
+      btnProfileMenu.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    var rnProf = e.target.closest('[data-rename-profile]');
+    if (rnProf) {
+      e.stopPropagation();
+      var rpid = rnProf.dataset.renameProfile;
+      var cur = store.listProfiles().find(function (x) { return x.id === rpid; });
+      var nextName = window.prompt('Rename profile:', cur ? cur.name : '');
+      if (nextName && nextName.trim()) {
+        store.renameProfile(rpid, nextName.trim());
+        showToast('Renamed profile to "' + nextName.trim() + '"');
+      }
+      return;
+    }
+    var delProf = e.target.closest('[data-delete-profile]');
+    if (delProf) {
+      e.stopPropagation();
+      var dpid = delProf.dataset.deleteProfile;
+      store.deleteProfile(dpid);
+      calDismissed = false;
+      showToast('Deleted profile — active: "' + store.getActiveProfile().name + '"');
+      return;
+    }
 
     /* Quick Calibration Star */
     var calStar = e.target.closest('[data-cal-rate]');
@@ -1802,11 +1908,50 @@
     showToast('Removed rating');
   });
 
+  /* Profile Switcher menu controls */
+  if (btnProfileMenu) {
+    btnProfileMenu.addEventListener('click', function () {
+      var open = profileMenu.hidden;
+      profileMenu.hidden = !open;
+      btnProfileMenu.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) syncProfileUi();
+    });
+  }
+  function createNewPersonProfile() {
+    var nm = newProfileInput ? newProfileInput.value.trim() : '';
+    var rec = store.createProfile(nm);
+    if (newProfileInput) newProfileInput.value = '';
+    calDismissed = false;
+    filters = createDefaultFilters(filters.format);
+    syncFilterUi();
+    renderDiscover();
+    if (profileMenu) profileMenu.hidden = true;
+    if (btnProfileMenu) btnProfileMenu.setAttribute('aria-expanded', 'false');
+    showToast('Created fresh unique profile "' + rec.name + '"!');
+  }
+  if (btnCreateProfile) btnCreateProfile.addEventListener('click', createNewPersonProfile);
+  if (newProfileInput) {
+    newProfileInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); createNewPersonProfile(); }
+    });
+  }
+  if (btnCopyProfileLink) btnCopyProfileLink.addEventListener('click', copyPersonalLink);
+  if (btnProfileShareLink) btnProfileShareLink.addEventListener('click', copyPersonalLink);
+  function triggerShuffle() {
+    store.rerollSeed();
+    if (profileMenu) profileMenu.hidden = true;
+    if (btnProfileMenu) btnProfileMenu.setAttribute('aria-expanded', 'false');
+    showToast('Rolled a fresh unique lineup for "' + store.getActiveProfile().name + '"');
+  }
+  if (btnShufflePicks) btnShufflePicks.addEventListener('click', triggerShuffle);
+  if (btnResultsShuffle) btnResultsShuffle.addEventListener('click', triggerShuffle);
+
   /* Global keyboard shortcuts */
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
       if (!rateModal.hidden) { rateModal.hidden = true; return; }
       if (!detailModal.hidden) { detailModal.hidden = true; return; }
+      if (profileMenu && !profileMenu.hidden) { profileMenu.hidden = true; btnProfileMenu.setAttribute('aria-expanded', 'false'); return; }
       if (!omniDropdown.hidden) { omniDropdown.hidden = true; return; }
       filterRail.classList.remove('mobile-open');
       return;
@@ -1820,6 +1965,7 @@
   /* React to any store change immediately */
   store.subscribe(function () {
     syncCounts();
+    syncProfileUi();
     if (activeView === 'discover') renderDiscover();
     else if (activeView === 'profile') renderProfileView();
     else if (activeView === 'watchlist') renderWatchlistView();
@@ -1830,13 +1976,31 @@
   async function boot() {
     try {
       bootLoaderText.textContent = 'Loading movies, shows & books archive…';
-      var res = await fetch('data/movies.json?v=3');
+      var res = await fetch('data/movies.json?v=4');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       var raw = await res.json();
 
       bootLoaderText.textContent = 'Indexing directors, creators, authors, networks & adaptation links…';
       catalog = engine.hydrateCatalog(raw);
       store.bindCatalog(catalog);
+
+      /* Import shared personal link (#p=...) cleanly into its own separate profile slot */
+      function tryImportShareHash() {
+        if (!window.location.hash || window.location.hash.indexOf('#p=') !== 0) return null;
+        var imported = store.importFromShareHash(window.location.hash);
+        if (imported && window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        return imported;
+      }
+      var importedShared = tryImportShareHash();
+      window.addEventListener('hashchange', function () {
+        var imp = tryImportShareHash();
+        if (imp) {
+          calDismissed = false;
+          showToast('Loaded "' + imp.name + '" into its own profile!');
+        }
+      });
 
       catalogMeta.textContent = catalog.movieCount.toLocaleString() + ' movies · ' + catalog.showCount.toLocaleString() + ' shows · ' + catalog.bookCount.toLocaleString() + ' books';
       if (secCountMovie) secCountMovie.textContent = catalog.movieCount.toLocaleString();
@@ -1845,10 +2009,14 @@
 
       buildFilterControls();
       syncCounts();
+      syncProfileUi();
       syncFilterUi();
       renderDiscover();
 
       bootLoader.classList.add('done');
+      if (importedShared) {
+        showToast('Loaded "' + importedShared.name + '" into its own profile!');
+      }
 
       /* Clean debug handle for automated end-to-end verification */
       window.__movie = {
@@ -1859,6 +2027,10 @@
         getLastOutput: function () { return lastRecOutput; },
         getFilters: function () { return filters; },
         getStore: function () { return store; },
+        getActiveProfile: function () { return store.getActiveProfile(); },
+        createProfile: function (name) { return store.createProfile(name); },
+        switchProfile: function (id) { return store.switchProfile(id); },
+        rerollSeed: function () { return store.rerollSeed(); },
         setFormat: setFormatFilter,
         findMovieId: function (title, mediaOrIsTv) {
           var q = title.toLowerCase();

@@ -1363,9 +1363,8 @@ def main():
     print(f"    Linked {linked_count} titles across Movies ↔ Shows ↔ Books (curated={curated_hits}, auto={auto_hits})!")
 
     print("5/6 Selecting balanced Movies + Shows + Books calibration starters...")
-    # Pick 24 iconic starters: 8 Movies, 8 Shows, 8 Books (interleaved!)
+    # Pick 45 iconic starters: 15 Movies, 15 Shows, 15 Books (interleaved for rich per-visitor variety!)
     starter_specs = [
-        # (title, media_cat: 'movie'|'tv'|'book')
         ("Interstellar", "movie"),
         ("Breaking Bad", "tv"),
         ("Project Hail Mary", "book"),
@@ -1390,6 +1389,27 @@ def main():
         ("Everything Everywhere All at Once", "movie"),
         ("Attack on Titan", "tv"),
         ("The Silent Patient", "book"),
+        ("Inception", "movie"),
+        ("Game of Thrones", "tv"),
+        ("The Hobbit", "book"),
+        ("Spider-Man: Into the Spider-Verse", "movie"),
+        ("Better Call Saul", "tv"),
+        ("1984", "book"),
+        ("Whiplash", "movie"),
+        ("The Last of Us", "tv"),
+        ("Gone Girl", "book"),
+        ("Get Out", "movie"),
+        ("Fallout", "tv"),
+        ("Piranesi", "book"),
+        ("Oppenheimer", "movie"),
+        ("Dark", "tv"),
+        ("Red Rising", "book"),
+        ("Pulp Fiction", "movie"),
+        ("The Office", "tv"),
+        ("Tomorrow, and Tomorrow, and Tomorrow", "book"),
+        ("The Shawshank Redemption", "movie"),
+        ("Ted Lasso", "tv"),
+        ("The Name of the Wind", "book"),
     ]
     starter_ids = []
     for st_title, st_cat in starter_specs:
