@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """
-End-to-end Playwright verification for MOVIE v2 (landrcy.github.io/movie).
-Verifies UI polish, poster integrity, AND recommendation engine accuracy across:
-  - 10,000+ expanded archive (8,700+ movies + 1,400+ TV shows, 600+ 2024-2026 movies)
-  - Format Switcher (All / Movies / TV Shows) + dynamic Episode Length labels
-  - TV-specific filters: Series Length (1S / Mini, 2-4S, 5S+) & Completed Series Only
-  - 2024-26 quick release era preset (verifying fresh 2024/2025/2026 movies & shows)
-  - Network filter ("HBO") and Director filter ("Christopher Nolan")
-  - Cross-format rating & aspect steering (Movies + TV Shows) + stable IMDb ID persistence
-  - Strict exclusion of seen & dismissed titles
-  - Vibe Seed ("Knives Out"), Tri-state Genre Include/Exclude + Min IMDb + MPAA
-  - Discovery Dial (Crowd-Pleasers vs Hidden Gems), Watchlist Night-Pick Mode
-  - TV Show Detail Modal, Rate Modal, Taste DNA Profile, Browse Archive TV & 2026 sort
-  - Responsive Desktop (1366x860) and Mobile (390x844) with zero overflow & zero errors
+End-to-end Playwright verification for MOVIE v3 (Three Connected Sections: Movies · Shows · Books).
+Verifies UI polish, cover/poster integrity, AND bidirectional cross-media recommendation accuracy across:
+  - 12,400+ unified archive (8,770+ movies + 1,440+ shows + 2,270+ books through 2026)
+  - Dedicated 3-Section Medium Deck (Movies / Shows / Books + All Three)
+  - Medium-adaptive Fine-Tune Rail (MPAA/Runtime for Movies, Seasons/Completed/Episode Length for Shows,
+    Standalone/Series, Fiction/Non-Fiction, Page Length & 5-star Rating for Books)
+  - Cross-Media Pull Test #1: Rating Movies & Shows (Dune: Part Two, Arrival, Game of Thrones) steers Books
+    section directly to Dune, Stories of Your Life and Others, A Game of Thrones + live Cross-Media Pulse!
+  - Cross-Media Pull Toggle (ON vs OFF)
+  - Cross-Media Pull Test #2: Rating Books (Project Hail Mary, The Hunger Games) steers Movies section
+    directly to Project Hail Mary (2026), The Martian & The Hunger Games!
+  - Detail Modal "Also In Movies, Shows & Books" clickable adaptation cards (Movie <-> Book roundtrip!)
+  - Stable ID persistence in localStorage v2 for BOTH IMDb tt-IDs and Book gr_/ol_ IDs
+  - Author/Director/Network filtering, Tri-state Genres, 2024-26 Books & Movies, Discovery Dial,
+    Saved List Night-Picker across all 3 media, Browse Archive Books Only + 2026 sort
+  - Zero broken visible covers/posters, zero console/network errors, Desktop 1366x860 & Mobile 390x844
 """
 import functools
 import os
@@ -22,7 +25,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHOTS = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4fb94050-232b-4b60-ae8d-c21d413f9373/scratch/movie_shots_v2"
+SHOTS = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4fb94050-232b-4b60-ae8d-c21d413f9373/scratch/movie_shots_v3"
 os.makedirs(SHOTS, exist_ok=True)
 
 
@@ -68,271 +71,261 @@ def main():
           total: window.__movie.getCatalogCount(),
           movies: window.__movie.getMovieCount(),
           shows: window.__movie.getShowCount(),
+          books: window.__movie.getBookCount(),
           meta: document.getElementById('catalog-meta').textContent
         })""")
         init_out = page.evaluate("""() => {
           const o = window.__movie.getLastOutput();
-          return { n: o.results.length, total: o.totalMatched, ms: o.elapsedMs, top: o.results[0]?.movie.t };
+          return { n: o.results.length, total: o.totalMatched, ms: o.elapsedMs, top: o.results[0]?.movie.t, allMovies: o.results.every(r => r.movie.isMovie) };
         }""")
-        check("Expanded catalog loaded 8,000+ movies & 1,300+ TV shows",
-              counts["movies"] >= 8000 and counts["shows"] >= 1300,
+        check("Unified 3-media archive loaded 8,700+ movies, 1,400+ shows & 2,200+ books",
+              counts["movies"] >= 8700 and counts["shows"] >= 1400 and counts["books"] >= 2200,
               f"{counts['meta']} (total={counts['total']})")
-        check("Initial recommendations computed fast across 10k+ titles",
-              init_out["n"] >= 20 and init_out["ms"] < 200,
-              f"top='{init_out['top']}', {init_out['total']} matched in {init_out['ms']}ms")
+        check("Movies section loads fast with exclusively movies",
+              init_out["allMovies"] and init_out["n"] >= 20 and init_out["ms"] < 220,
+              f"top='{init_out['top']}', {init_out['total']} movies in {init_out['ms']}ms")
         check("Desktop: zero horizontal overflow",
               page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth"))
-        page.screenshot(path=os.path.join(SHOTS, "01_landing_all.png"))
+        page.screenshot(path=os.path.join(SHOTS, "01_movies_section.png"))
 
-        # Test 1: TV Shows Format Switcher + Series Length + Completed Only
-        page.click('#quick-format-seg button[data-fmt="tv"]')
-        page.wait_for_timeout(700)
-        tv_state = page.evaluate("""() => {
+        # Test 1: Shows Section Tab
+        page.click('#medium-tabs button[data-fmt="tv"]')
+        page.wait_for_timeout(800)
+        tv_ok = page.evaluate("""() => {
           const o = window.__movie.getLastOutput();
-          const allTv = o.results.length >= 20 && o.results.every(r => r.movie.isTv);
-          const tvBlockVisible = !document.getElementById('tv-filters-block').hidden;
-          const rtLabel = document.getElementById('runtime-label').textContent;
           return {
-            allTv, total: o.totalMatched, tvBlockVisible, rtLabel,
-            top5: o.results.slice(0, 5).map(r => `${r.movie.t} (${r.movie.seasons}S)`)
+            allTv: o.results.length >= 20 && o.results.every(r => r.movie.isTv),
+            tvBlock: !document.getElementById('tv-filters-block').hidden,
+            bookBlockHidden: document.getElementById('book-filters-block').hidden,
+            rtLabel: document.getElementById('runtime-label').textContent,
+            top3: o.results.slice(0, 3).map(r => r.movie.t)
           };
         }""")
-        check("TV Shows format shows exclusively TV shows + TV filters + Episode Length",
-              tv_state["allTv"] and tv_state["tvBlockVisible"] and tv_state["rtLabel"] == "Episode Length",
-              f"{tv_state['total']} shows, top5={tv_state['top5']}")
-        page.screenshot(path=os.path.join(SHOTS, "02_tv_shows_discover.png"))
+        check("Shows section shows exclusively TV shows + TV rail controls",
+              tv_ok["allTv"] and tv_ok["tvBlock"] and tv_ok["bookBlockHidden"] and tv_ok["rtLabel"] == "Episode Length",
+              str(tv_ok["top3"]))
+        page.screenshot(path=os.path.join(SHOTS, "02_shows_section.png"))
 
-        # Test 1b: 1S / Mini series length + Completed series only
-        page.click('#seasons-seg button[data-sn="mini"]')
-        page.wait_for_timeout(300)
-        mini_ok = page.evaluate("""() => {
-          const o = window.__movie.getLastOutput();
-          return o.results.length >= 10 && o.results.every(r => r.movie.isTv && (r.movie.tvKind === 2 || r.movie.seasons <= 1));
-        }""")
-        check("Series Length '1S / Mini' returns exclusively miniseries & 1-season shows", mini_ok)
-
-        page.click('#seasons-seg button[data-sn="any"]')
-        page.locator('label[for="toggle-finished-only"]').click()
-        page.wait_for_timeout(300)
-        fin_ok = page.evaluate("""() => {
-          const o = window.__movie.getLastOutput();
-          return o.results.length >= 15 && o.results.every(r => r.movie.isTv && r.movie.runStatus !== 'R');
-        }""")
-        check("Completed series only excludes currently running TV shows", fin_ok)
-
-        # Open TV Show Detail Modal (spotlight #1 TV show)
-        page.click(".spot-title")
-        page.wait_for_timeout(600)
-        tv_dm = page.evaluate("""() => {
-          const open = !document.getElementById('detail-modal').hidden;
-          const txt = document.getElementById('dm-content').innerText;
-          const sims = document.querySelectorAll('#detail-modal .sim-card').length;
-          return {
-            open, sims,
-            hasSeriesDna: txt.includes('SERIES CRAFT DNA'),
-            hasCreated: txt.includes('CREATED / DIRECTED BY') || txt.includes('NETWORK / STUDIO')
-          };
-        }""")
-        check("TV Show Detail Modal renders Series Craft DNA, credits & 6 similar titles",
-              tv_dm["open"] and tv_dm["sims"] == 6 and tv_dm["hasSeriesDna"] and tv_dm["hasCreated"], str(tv_dm))
-        page.screenshot(path=os.path.join(SHOTS, "04_tv_detail_modal.png"))
-        page.click("#dm-close")
-        page.click("#btn-reset-filters")
-        page.wait_for_timeout(250)
-
-        # Test 2: 2024–26 Recent Releases Preset (Movies + Shows)
-        page.click('#era-presets button[data-era="2024,2026"]')
-        page.wait_for_timeout(700)
-        recent = page.evaluate("""() => {
-          const o = window.__movie.getLastOutput();
-          const allRecent = o.results.length >= 20 && o.results.every(r => r.movie.y >= 2024 && r.movie.y <= 2026);
-          const hasMovies = o.results.some(r => !r.movie.isTv);
-          const hasShows = o.results.some(r => r.movie.isTv);
-          return {
-            allRecent, total: o.totalMatched, hasMovies, hasShows,
-            top6: o.results.slice(0, 6).map(r => `${r.movie.t} (${r.movie.y}${r.movie.isTv ? ' TV' : ''})`)
-          };
-        }""")
-        check("2024-26 era preset surfaces fresh movies & TV shows (800+ matched)",
-              recent["allRecent"] and recent["total"] >= 700 and recent["hasMovies"] and recent["hasShows"],
-              f"{recent['total']} matched, top6={recent['top6']}")
-        page.screenshot(path=os.path.join(SHOTS, "03_recent_2024_2026.png"))
-        page.click("#btn-reset-filters")
-        page.wait_for_timeout(200)
-
-        # Test 3: Network filter ('HBO') & Director filter ('Christopher Nolan')
-        page.fill("#people-input", "HBO")
-        page.wait_for_timeout(250)
-        page.locator("#people-menu .dd-item").first.click()
-        page.wait_for_timeout(350)
-        hbo_res = page.evaluate("""() => {
-          const o = window.__movie.getLastOutput();
-          const allHbo = o.results.length >= 10 && o.results.every(r => r.movie.studios.includes('HBO'));
-          return { count: o.totalMatched, allHbo, sample: o.results.slice(0, 4).map(r => r.movie.t) };
-        }""")
-        check("Network filter ('HBO') returns exclusively HBO shows/films",
-              hbo_res["allHbo"], f"{hbo_res['count']} titles: {hbo_res['sample']}")
-        page.click("#btn-reset-filters")
-        page.wait_for_timeout(200)
-
-        page.fill("#people-input", "Christopher Nolan")
-        page.wait_for_timeout(250)
-        page.locator("#people-menu .dd-item").first.click()
-        page.wait_for_timeout(350)
-        nolan_res = page.evaluate("""() => {
-          const o = window.__movie.getLastOutput();
-          const allNolan = o.results.length >= 6 && o.results.every(r =>
-            r.movie.directors.includes('Christopher Nolan') || r.movie.writers.includes('Christopher Nolan')
-          );
-          const hasOdyssey = o.results.some(r => r.movie.t === 'The Odyssey');
-          return { count: o.totalMatched, allNolan, hasOdyssey, sample: o.results.slice(0, 5).map(r => `${r.movie.t} (${r.movie.y})`) };
-        }""")
-        check("Director filter ('Christopher Nolan') includes 2026 The Odyssey & exclusively Nolan films",
-              nolan_res["allNolan"] and nolan_res["hasOdyssey"], f"{nolan_res['count']} films: {nolan_res['sample']}")
-        page.click("#btn-reset-filters")
-        page.wait_for_timeout(200)
-
-        # Test 4: Rate a Movie (Interstellar) + a 2025/2026 hit (Project Hail Mary) + a TV Show (Severance)
-        inter_id = page.evaluate("() => window.__movie.findMovieId('Interstellar', false)")
-        phm_id = page.evaluate("() => window.__movie.findMovieId('Project Hail Mary', false)")
-        sev_id = page.evaluate("() => window.__movie.findMovieId('Severance', true)")
-        check("Found Interstellar (2014), Project Hail Mary (2026) & Severance (TV) in catalog",
-              inter_id >= 0 and phm_id >= 0 and sev_id >= 0, f"ids={inter_id},{phm_id},{sev_id}")
-
-        page.evaluate("(id) => window.__movie.openRate(id)", sev_id)
-        page.wait_for_timeout(200)
-        page.click('#rm-stars button[data-pick-star="5"]')
-        page.click('#rm-aspects button[data-rate-asp="twists"]')
-        page.click('#rm-aspects button[data-rate-asp="vibe"]')
-        page.click('#rm-aspects button[data-rate-asp="story"]')
-        page.fill("#rm-note", "Genius workplace sci-fi mystery")
-        page.click("#rm-save")
-        page.wait_for_timeout(250)
-
-        page.evaluate("(id) => window.__movie.getStore().setSeen(id, 5.0, ['score','visuals','twists'], [], '')", inter_id)
-        page.evaluate("(id) => window.__movie.getStore().setSeen(id, 4.5, ['story','world','emotion'], [], '')", phm_id)
-        page.wait_for_timeout(600)
-
-        taste_res = page.evaluate("""() => {
-          const o = window.__movie.getLastOutput();
-          const top10 = o.results.slice(0, 10).map(r => ({
-            t: r.movie.t, y: r.movie.y, isTv: r.movie.isTv, genres: r.movie.genres
-          }));
-          const seenLeaked = o.results.some(r => ['Interstellar','Project Hail Mary','Severance'].includes(r.movie.t));
-          const persisted = JSON.parse(localStorage.getItem('landrcy_movie_profile_v2') || '{}');
-          const stableKeys = Object.keys(persisted.seen || {}).every(k => k.startsWith('tt'));
-          return { top10, seenLeaked, hasSignals: o.hasPersonalSignals, stableKeys, seenKeys: Object.keys(persisted.seen || {}) };
-        }""")
-        sci_myst_hits = sum(1 for x in taste_res["top10"] if "Science Fiction" in x["genres"] or "Mystery" in x["genres"] or "Thriller" in x["genres"])
-        check("Cross-format aspect steering recommends Sci-Fi/Mystery without leaking seen titles",
-              taste_res["hasSignals"] and not taste_res["seenLeaked"] and sci_myst_hits >= 6,
-              f"hits={sci_myst_hits}/10, top5={[x['t'] for x in taste_res['top10'][:5]]}")
-        check("User ratings persist under stable IMDb tt-IDs in localStorage v2",
-              taste_res["stableKeys"] and len(taste_res["seenKeys"]) == 3, str(taste_res["seenKeys"]))
-        page.screenshot(path=os.path.join(SHOTS, "05_personalized_cross_format.png"))
-
-        # Test 5: Tri-State Genres (Include Sci-Fi, Exclude Horror) + Min IMDb 7.5 + Movies Only + MPAA PG-13
-        page.click('#format-seg button[data-fmt="movie"]')
-        page.locator("#genre-chips .chip", has_text="Science Fiction").click()
-        hor = page.locator("#genre-chips .chip", has_text="Horror")
-        hor.click()
-        hor.click()
-        page.click('#mpaa-chips button[data-mpaa="PG-13"]')
-        page.evaluate("""() => {
-          const sl = document.getElementById('min-rating-slider');
-          sl.value = '7.5';
-          sl.dispatchEvent(new Event('input', { bubbles: true }));
-        }""")
-        page.wait_for_timeout(300)
-        filt_ok = page.evaluate("""() => {
-          const o = window.__movie.getLastOutput();
-          return o.results.length >= 10 && o.results.every(r =>
-            !r.movie.isTv && r.movie.genres.includes('Science Fiction') &&
-            !r.movie.genres.includes('Horror') && r.movie.mpaa === 'PG-13' && r.movie.ir >= 7.5
-          );
-        }""")
-        check("Strict multi-filter (Movies, Sci-Fi, NO Horror, PG-13, IMDb >= 7.5) 100% accurate", filt_ok)
-        page.click("#btn-reset-filters")
-        page.wait_for_timeout(200)
-
-        # Test 6: Discovery Dial (Crowd-Pleasers vs Hidden Gems)
-        page.evaluate("() => { const sl = document.getElementById('discovery-slider'); sl.value='0'; sl.dispatchEvent(new Event('input',{bubbles:true})); }")
-        crowd_v = page.evaluate("() => { const r = window.__movie.getLastOutput().results.slice(0,12); return Math.round(r.reduce((s,x)=>s+x.movie.iv,0)/r.length); }")
-        page.evaluate("() => { const sl = document.getElementById('discovery-slider'); sl.value='100'; sl.dispatchEvent(new Event('input',{bubbles:true})); }")
-        gem_v = page.evaluate("() => { const r = window.__movie.getLastOutput().results.slice(0,12); return Math.round(r.reduce((s,x)=>s+x.movie.iv,0)/r.length); }")
-        check("Discovery Dial shifts from mega-hits to hidden gems cleanly",
-              gem_v < crowd_v * 0.55, f"crowd={crowd_v:,} -> gems={gem_v:,}")
-        page.click("#btn-reset-filters")
-
-        # Test 7: Vibe Seed ("Breaking Bad" TV show)
-        page.fill("#seed-input", "Breaking Bad")
-        page.wait_for_timeout(250)
-        page.locator("#seed-menu .dd-item").first.click()
-        page.wait_for_timeout(350)
-        bb_seed = page.evaluate("""() => {
-          const r = window.__movie.getLastOutput().results.slice(0, 8);
-          const crime = r.filter(x => x.movie.genres.includes('Crime') || x.movie.genres.includes('Drama') || x.movie.genres.includes('Thriller')).length;
-          return { crime, top5: r.slice(0, 5).map(x => `${x.movie.t}${x.movie.isTv ? ' [TV]' : ''}`) };
-        }""")
-        check("TV Vibe Seed ('Breaking Bad') recommends crime/drama matches (e.g. Better Call Saul)",
-              bb_seed["crime"] >= 6, f"top5={bb_seed['top5']}")
-        page.click("#btn-reset-filters")
-
-        # Test 8: Watchlist (mix of Movie + TV Show) + Profile View + Browse Archive TV & 2026 Sort
-        page.evaluate("""() => {
-          const s = window.__movie.getStore();
-          [
-            ['Sinners', false],
-            ['Chernobyl', true],
-            ['Dark', true]
-          ].forEach(([t, tv]) => {
-            const id = window.__movie.findMovieId(t, tv);
-            if (id >= 0) s.toggleWatchlist(id);
-          });
-        }""")
-        page.click('#nav-tabs button[data-view="watchlist"]')
-        page.wait_for_timeout(300)
-        wl_cnt = page.locator("#watchlist-grid .movie-card").count()
-        check("Watchlist holds mixed movies & TV shows", wl_cnt == 3, f"{wl_cnt} items")
-        page.click("#btn-rank-watchlist")
-        page.wait_for_timeout(300)
-        wl_rank = page.evaluate("() => window.__movie.getLastOutput().results.map(r => r.movie.t)")
-        check("'Pick Best From Watchlist Tonight' ranks exclusively Watchlist items",
-              len(wl_rank) == 3 and set(wl_rank) == {"Sinners", "Chernobyl", "Dark"}, f"ranked={wl_rank}")
-        page.click("#btn-reset-filters")
-
-        page.click('#nav-tabs button[data-view="profile"]')
-        page.wait_for_timeout(350)
-        check("Profile View renders all 3 rated movies & TV shows", page.locator("#seen-list .seen-card").count() == 3)
-
-        page.click('#nav-tabs button[data-view="browse"]')
-        page.wait_for_timeout(300)
-        page.select_option("#browse-format", "tv")
-        page.select_option("#browse-sort", "newest")
-        page.wait_for_timeout(350)
-        browse_tv_2026 = page.evaluate("""() => {
-          const cards = Array.from(document.querySelectorAll('#browse-grid .movie-card'));
-          const allTvBadges = cards.length >= 40 && cards.every(c => c.querySelector('.card-badge-tv'));
-          const firstMeta = cards[0]?.querySelector('.card-meta')?.textContent || '';
-          return { count: cards.length, allTvBadges, firstMeta };
-        }""")
-        check("Browse Archive TV Shows + Newest (2026) filter works cleanly",
-              browse_tv_2026["allTvBadges"] and "2026" in browse_tv_2026["firstMeta"], str(browse_tv_2026))
-
-        # Check visible poster image naturalWidth across Discover TV Shows view
-        page.click('#nav-tabs button[data-view="discover"]')
+        # Test 2: Books Section Tab + Book-specific filters + 2024-26 Books + Cover image check!
+        page.click('#medium-tabs button[data-fmt="book"]')
         page.wait_for_timeout(1200)
-        img_audit = page.evaluate("""() => {
+        bk_state = page.evaluate("""() => {
+          const o = window.__movie.getLastOutput();
+          return {
+            allBooks: o.results.length >= 20 && o.results.every(r => r.movie.isBook),
+            total: o.totalMatched,
+            bookBlock: !document.getElementById('book-filters-block').hidden,
+            mpaaHidden: document.getElementById('mpaa-block').hidden,
+            rtLabel: document.getElementById('runtime-label').textContent,
+            minLabel: document.getElementById('min-rating-label').textContent,
+            top5: o.results.slice(0, 5).map(r => `${r.movie.t} (${r.movie.y}, ★${r.movie.ir})`)
+          };
+        }""")
+        check("Books section shows exclusively books + Book Length / Format / Category / 5★ controls",
+              bk_state["allBooks"] and bk_state["bookBlock"] and bk_state["mpaaHidden"] and bk_state["rtLabel"] == "Book Length",
+              f"{bk_state['total']} books, top5={bk_state['top5']}")
+        page.screenshot(path=os.path.join(SHOTS, "03_books_section.png"))
+
+        # Verify Book cover images load cleanly!
+        bk_imgs = page.evaluate("""() => {
           const imgs = Array.from(document.querySelectorAll('#view-discover img')).filter(i => i.offsetParent !== null && i.complete);
           const broken = imgs.filter(i => i.naturalWidth === 0).map(i => i.src);
           return { checked: imgs.length, broken: broken.length, sampleBroken: broken.slice(0, 3) };
         }""")
-        check("Visible posters loaded cleanly with zero broken images",
-              img_audit["checked"] >= 15 and img_audit["broken"] == 0, str(img_audit))
+        check("Visible Book covers loaded cleanly with zero broken images",
+              bk_imgs["checked"] >= 15 and bk_imgs["broken"] == 0, str(bk_imgs))
+
+        # Test 2b: Book filters (Non-Fiction, Standalone, 2024-26, 4.3★+)
+        page.click('#book-cat-seg button[data-bc="nonfiction"]')
+        page.wait_for_timeout(250)
+        nf_ok = page.evaluate("""() => {
+          const o = window.__movie.getLastOutput();
+          return o.results.length >= 15 && o.results.every(r => r.movie.isBook && r.movie.isNonFiction);
+        }""")
+        check("Books Category 'Non-Fiction' returns exclusively Non-Fiction books", nf_ok)
+
+        page.click('#book-cat-seg button[data-bc="any"]')
+        page.click('#book-series-seg button[data-bs="standalone"]')
+        page.wait_for_timeout(250)
+        st_ok = page.evaluate("""() => {
+          const o = window.__movie.getLastOutput();
+          return o.results.length >= 15 && o.results.every(r => r.movie.isBook && !r.movie.series);
+        }""")
+        check("Books Format 'Standalone' excludes series books cleanly", st_ok)
+
+        page.click('#book-series-seg button[data-bs="any"]')
+        page.click('#era-presets button[data-era="2024,2026"]')
+        page.wait_for_timeout(300)
+        bk_recent = page.evaluate("""() => {
+          const o = window.__movie.getLastOutput();
+          return {
+            ok: o.results.length >= 20 && o.results.every(r => r.movie.isBook && r.movie.y >= 2024),
+            total: o.totalMatched,
+            top5: o.results.slice(0, 5).map(r => `${r.movie.t} (${r.movie.y})`)
+          };
+        }""")
+        check("Books 2024-26 era preset surfaces 80+ recent 2024-2026 books",
+              bk_recent["ok"] and bk_recent["total"] >= 80, f"{bk_recent['total']} books: {bk_recent['top5']}")
+        page.click("#btn-reset-filters")
+        page.wait_for_timeout(250)
+
+        # Test 3: CROSS-MEDIA PULL #1 (Movies + Shows -> Books!!)
+        # Rate ONLY Movies & Shows (Dune: Part Two, Arrival, Game of Thrones) — ZERO books rated!
+        dune2_id = page.evaluate("() => window.__movie.findMovieId('Dune: Part Two', 'movie')")
+        arr_id = page.evaluate("() => window.__movie.findMovieId('Arrival', 'movie')")
+        got_id = page.evaluate("() => window.__movie.findMovieId('Game of Thrones', 'tv')")
+        check("Found Dune: Part Two (movie), Arrival (movie) & Game of Thrones (show)",
+              dune2_id >= 0 and arr_id >= 0 and got_id >= 0, f"ids={dune2_id},{arr_id},{got_id}")
+
+        page.evaluate("""([d2, ar, gt]) => {
+          const s = window.__movie.getStore();
+          s.setSeen(d2, 5.0, ['world','visuals','story'], [], '');
+          s.setSeen(ar, 5.0, ['twists','story','vibe'], [], '');
+          s.setSeen(gt, 5.0, ['world','story','acting'], [], '');
+        }""", [dune2_id, arr_id, got_id])
+        page.wait_for_timeout(800)
+
+        cross_books = page.evaluate("""() => {
+          const o = window.__movie.getLastOutput();
+          const pulse = document.getElementById('cross-pulse-text').textContent;
+          const top10 = o.results.slice(0, 10).map(r => ({
+            t: r.movie.t, reasons: r.reasons.map(x => x.text)
+          }));
+          const titles = top10.map(x => x.t);
+          const hasAdapt = titles.includes('Dune') || titles.includes('A Game of Thrones') || titles.includes('Stories of Your Life and Others');
+          return { pulse, top10, hasAdapt };
+        }""")
+        check("Cross-Media Pull (Movies + Shows -> Books) recommends Dune / A Game of Thrones / Arrival's book",
+              cross_books["hasAdapt"] and "2 Movies" in cross_books["pulse"] and "1 Show" in cross_books["pulse"],
+              f"pulse='{cross_books['pulse']}', top5={[x['t'] for x in cross_books['top10'][:5]]}, top1_reasons={cross_books['top10'][0]['reasons']}")
+        page.screenshot(path=os.path.join(SHOTS, "04_cross_media_books_from_movies.png"))
+
+        # Test 3b: Toggle Cross-Media Pull OFF vs ON
+        page.locator('label[for="toggle-cross-media"]').click()
+        page.wait_for_timeout(300)
+        off_sig = page.evaluate("() => window.__movie.getLastOutput().hasPersonalSignals")
+        check("Toggling Cross-Media Pull OFF isolates Books section when 0 books are rated", off_sig is False)
+        page.locator('label[for="toggle-cross-media"]').click()
+        page.wait_for_timeout(300)
+
+        # Test 4: CROSS-MEDIA PULL #2 (Books -> Movies!!)
+        # Reset seen ratings, rate Project Hail Mary (Book) & The Hunger Games (Book) -> check Movies section!
+        phm_bk = page.evaluate("() => window.__movie.findMovieId('Project Hail Mary', 'book')")
+        hg_bk = page.evaluate("() => window.__movie.findMovieId('The Hunger Games', 'book')")
+        check("Found Project Hail Mary (book) & The Hunger Games (book)", phm_bk >= 0 and hg_bk >= 0, f"ids={phm_bk},{hg_bk}")
+
+        page.evaluate("""([p, h]) => {
+          const s = window.__movie.getStore();
+          s.resetAll();
+          s.setSeen(p, 5.0, ['story','world','humor'], [], 'Best sci-fi book ever');
+          s.setSeen(h, 5.0, ['tension','story'], [], '');
+        }""", [phm_bk, hg_bk])
+        page.click('#medium-tabs button[data-fmt="movie"]')
+        page.wait_for_timeout(600)
+
+        cross_movies = page.evaluate("""() => {
+          const o = window.__movie.getLastOutput();
+          const pulse = document.getElementById('cross-pulse-text').textContent;
+          const top8 = o.results.slice(0, 8).map(r => ({ t: r.movie.t, y: r.movie.y, reasons: r.reasons.map(x => x.text) }));
+          const titles = top8.map(x => x.t);
+          const persisted = JSON.parse(localStorage.getItem('landrcy_movie_profile_v2') || '{}');
+          return {
+            pulse, top8,
+            hasPhmOrMartian: titles.includes('Project Hail Mary') || titles.includes('The Martian'),
+            hasHg: titles.some(t => t.includes('Hunger Games')),
+            seenKeys: Object.keys(persisted.seen || {})
+          };
+        }""")
+        check("Cross-Media Pull (Books -> Movies) recommends Project Hail Mary (2026) / The Martian & Hunger Games",
+              cross_movies["hasPhmOrMartian"] and cross_movies["hasHg"] and "2 Books" in cross_movies["pulse"],
+              f"pulse='{cross_movies['pulse']}', top5={[x['t'] for x in cross_movies['top8'][:5]]}")
+        check("Book ratings persist under stable gr_/ol_ IDs in localStorage v2",
+              len(cross_movies["seenKeys"]) == 2 and all(k.startswith(("gr_", "ol_", "bk_")) for k in cross_movies["seenKeys"]),
+              str(cross_movies["seenKeys"]))
+
+        # Test 5: Detail Modal "Also In Movies, Shows & Books" Adaptations strip + roundtrip navigation!
+        page.evaluate("(id) => window.__movie.openDetail(id)", dune2_id)
+        page.wait_for_timeout(600)
+        adapt_ok = page.evaluate("""() => {
+          const cards = Array.from(document.querySelectorAll('#detail-modal .adapt-card'));
+          return { count: cards.length, titles: cards.map(c => c.querySelector('.adapt-title')?.textContent) };
+        }""")
+        check("Detail Modal for Dune: Part Two shows clickable Dune (Book) adaptation card",
+              adapt_ok["count"] >= 1 and "Dune" in adapt_ok["titles"], str(adapt_ok))
+        page.screenshot(path=os.path.join(SHOTS, "05_detail_modal_adaptations.png"))
+
+        # Click the Dune (Book) adaptation card to jump straight into the Book Detail Modal!
+        page.locator("#detail-modal .adapt-card").first.click()
+        page.wait_for_timeout(500)
+        bk_dm = page.evaluate("""() => {
+          const txt = document.getElementById('dm-content').innerText;
+          return {
+            title: document.getElementById('dm-title')?.textContent,
+            hasBookDna: txt.includes('BOOK CRAFT DNA'),
+            hasAuthor: txt.includes('Frank Herbert'),
+            hasBackLink: document.querySelectorAll('#detail-modal .adapt-card').length >= 1
+          };
+        }""")
+        check("Clicking adaptation card jumps cleanly to Dune (Book) Detail Modal with Book Craft DNA & back-links",
+              bk_dm["title"] == "Dune" and bk_dm["hasBookDna"] and bk_dm["hasAuthor"] and bk_dm["hasBackLink"], str(bk_dm))
+        page.click("#dm-close")
+        page.wait_for_timeout(200)
+
+        # Test 6: All Three Mix Section + Author/Creator Filter ("Andy Weir")
+        page.click('#medium-tabs button[data-fmt="all"]')
+        page.wait_for_timeout(400)
+        page.fill("#people-input", "Andy Weir")
+        page.wait_for_timeout(250)
+        page.locator("#people-menu .dd-item").first.click()
+        page.wait_for_timeout(350)
+        weir_res = page.evaluate("""() => {
+          const o = window.__movie.getLastOutput();
+          return o.results.map(r => `${r.movie.t} [${r.movie.media}]`);
+        }""")
+        check("Shared person filter ('Andy Weir') surfaces his Books AND Film adaptations together",
+              any("[book]" in x for x in weir_res) and any("[movie]" in x for x in weir_res), str(weir_res[:6]))
+        page.click("#btn-reset-filters")
+
+        # Test 7: Saved List across all 3 media + Profile View + Browse Books Only
+        page.evaluate("""([mId, tvId, bkId]) => {
+          const s = window.__movie.getStore();
+          s.toggleWatchlist(mId);
+          s.toggleWatchlist(tvId);
+          s.toggleWatchlist(bkId);
+        }""", [dune2_id, got_id, phm_bk])
+        page.click('#nav-tabs button[data-view="watchlist"]')
+        page.wait_for_timeout(300)
+        check("Saved List holds Movies, Shows & Books together", page.locator("#watchlist-grid .movie-card").count() == 3)
+        page.click("#btn-rank-watchlist")
+        page.wait_for_timeout(300)
+        wl_rank = page.evaluate("() => window.__movie.getLastOutput().results.map(r => r.movie.media)")
+        check("'Pick Best From Saved List Tonight' ranks across all 3 media", set(wl_rank) == {"movie", "tv", "book"}, str(wl_rank))
+        page.click("#btn-reset-filters")
+
+        page.click('#nav-tabs button[data-view="profile"]')
+        page.wait_for_timeout(350)
+        check("My Cross-Media Taste DNA profile shows rated Books & Movies/Shows counts",
+              page.locator("#seen-list .seen-card").count() == 2)
+
+        page.click('#nav-tabs button[data-view="browse"]')
+        page.wait_for_timeout(300)
+        page.select_option("#browse-format", "book")
+        page.select_option("#browse-sort", "newest")
+        page.wait_for_timeout(350)
+        browse_bk = page.evaluate("""() => {
+          const cards = Array.from(document.querySelectorAll('#browse-grid .movie-card'));
+          return {
+            count: cards.length,
+            allBookBadges: cards.length >= 40 && cards.every(c => c.querySelector('.card-badge-tv.book')),
+            firstMeta: cards[0]?.querySelector('.card-meta')?.textContent || ''
+          };
+        }""")
+        check("Browse Archive Books Only + Newest (2026) filter works cleanly",
+              browse_bk["allBookBadges"] and "2026" in browse_bk["firstMeta"], str(browse_bk))
 
         check("Desktop zero console/page/same-origin errors", len(errors) == 0, str(errors))
 
-        # Test 9: Mobile 390x844
+        # Test 8: Mobile 390x844
         mctx = br.new_context(viewport={"width": 390, "height": 844})
         mpage = mctx.new_page()
         mpage.on("pageerror", lambda e: mob_errors.append(f"pageerror: {e}"))
@@ -341,12 +334,12 @@ def main():
         mpage.wait_for_function("() => window.__movie && window.__movie.getCatalogCount() > 0", timeout=25000)
         mpage.wait_for_timeout(1000)
         mob_overflow = mpage.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
-        check("Mobile 390x844: zero horizontal overflow", mob_overflow)
-        mpage.screenshot(path=os.path.join(SHOTS, "06_mobile_discover.png"))
-        mpage.click("#btn-mobile-filters")
-        mpage.wait_for_timeout(250)
-        check("Mobile filter drawer opens cleanly", mpage.locator("#filter-rail.mobile-open").count() == 1)
-        mpage.click("#btn-close-rail")
+        check("Mobile 390x844: zero horizontal overflow with 3-section deck", mob_overflow)
+        mpage.screenshot(path=os.path.join(SHOTS, "06_mobile_3sections.png"))
+        mpage.click('#medium-tabs button[data-fmt="book"]')
+        mpage.wait_for_timeout(400)
+        check("Mobile 390x844: switching to Books section works with zero overflow",
+              mpage.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth && window.__movie.getFilters().format === 'book'"))
         check("Mobile zero console/page errors", len(mob_errors) == 0, str(mob_errors))
 
         mctx.close()

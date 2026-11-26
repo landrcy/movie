@@ -1,7 +1,7 @@
-/* MOVIE — Main Interactive UI Controller
-   Connects data/movies.json, js/store.js, and js/recommender.js to deliver instant
-   multi-signal cinema recommendations, aspect-weighted star logging, clickable crew/cast
-   filtering, Cinema DNA visualization, Watchlist night-picker, and full catalog exploration. */
+/* MOVIE — Main Interactive UI Controller (v3: Connected Movies · Shows · Books Engine)
+   Connects data/movies.json (v3), js/store.js, and js/recommender.js to deliver three
+   dedicated sections (Movies, Shows, Books + All Three blend) that all pull taste,
+   creative graph, Craft DNA, and adaptation links from each other live in-browser. */
 (function () {
   'use strict';
 
@@ -24,6 +24,20 @@
     { slug: 'epic',         label: 'Epic Scale' }
   ];
 
+  var BOOK_ASPECT_SHORT = {
+    acting: 'Characters',
+    directing: 'Prose',
+    visuals: 'Imagery',
+    score: 'Lyricism'
+  };
+
+  var BOOK_ASPECT_FULL = {
+    acting: 'Characters & Depth',
+    directing: 'Prose & Craft',
+    visuals: 'Imagery & Setting',
+    score: 'Rhythm & Lyricism'
+  };
+
   var LANG_NAMES = {
     en: 'English', ko: 'Korean', ja: 'Japanese', fr: 'French', es: 'Spanish',
     it: 'Italian', de: 'German', hi: 'Hindi', zh: 'Chinese', ru: 'Russian',
@@ -42,6 +56,13 @@
   var omniSearch = document.getElementById('omni-search');
   var omniDropdown = document.getElementById('omni-dropdown');
 
+  var mediumTabs = document.getElementById('medium-tabs');
+  var secCountMovie = document.getElementById('sec-count-movie');
+  var secCountTv = document.getElementById('sec-count-tv');
+  var secCountBook = document.getElementById('sec-count-book');
+  var crossMediaPulse = document.getElementById('cross-media-pulse');
+  var crossPulseText = document.getElementById('cross-pulse-text');
+
   var filterRail = document.getElementById('filter-rail');
   var btnMobileFilters = document.getElementById('btn-mobile-filters');
   var btnCloseRail = document.getElementById('btn-close-rail');
@@ -54,12 +75,16 @@
   var tvFiltersBlock = document.getElementById('tv-filters-block');
   var seasonsSeg = document.getElementById('seasons-seg');
   var toggleFinishedOnly = document.getElementById('toggle-finished-only');
+  var bookFiltersBlock = document.getElementById('book-filters-block');
+  var bookSeriesSeg = document.getElementById('book-series-seg');
+  var bookCatSeg = document.getElementById('book-cat-seg');
   var quickFormatSeg = document.getElementById('quick-format-seg');
 
   var seedInput = document.getElementById('seed-input');
   var seedMenu = document.getElementById('seed-menu');
   var seedTokens = document.getElementById('seed-tokens');
 
+  var peopleLabel = document.getElementById('people-label');
   var peopleInput = document.getElementById('people-input');
   var peopleMenu = document.getElementById('people-menu');
   var peopleTokens = document.getElementById('people-tokens');
@@ -68,9 +93,12 @@
   var moodChips = document.getElementById('mood-chips');
   var aspectChips = document.getElementById('aspect-chips');
 
+  var minRatingLabel = document.getElementById('min-rating-label');
   var minRatingSlider = document.getElementById('min-rating-slider');
   var minRatingVal = document.getElementById('min-rating-val');
+  var mpaaBlock = document.getElementById('mpaa-block');
   var mpaaChips = document.getElementById('mpaa-chips');
+  var eraLabel = document.getElementById('era-label');
   var eraPresets = document.getElementById('era-presets');
   var eraVal = document.getElementById('era-val');
   var yearMinIn = document.getElementById('year-min');
@@ -80,9 +108,11 @@
   var rtBtnShort = document.getElementById('rt-btn-short');
   var rtBtnStd = document.getElementById('rt-btn-std');
   var rtBtnEpic = document.getElementById('rt-btn-epic');
+  var langBlock = document.getElementById('lang-block');
   var langSelect = document.getElementById('lang-select');
   var discoverySlider = document.getElementById('discovery-slider');
   var discoveryVal = document.getElementById('discovery-val');
+  var toggleCrossMedia = document.getElementById('toggle-cross-media');
   var toggleWlOnly = document.getElementById('toggle-wl-only');
   var toggleIncludeSeen = document.getElementById('toggle-include-seen');
 
@@ -158,19 +188,22 @@
     dislikes: new Set()
   };
 
-  function createDefaultFilters() {
+  function createDefaultFilters(keepFormat) {
     return {
-      format: 'all',      /* 'all' | 'movie' | 'tv' */
-      seasons: 'any',     /* 'any' | 'mini' | 'short' | 'long' */
+      format: keepFormat || 'movie', /* 'movie' | 'tv' | 'book' | 'all' */
+      seasons: 'any',                /* 'any' | 'mini' | 'short' | 'long' */
       finishedOnly: false,
-      seeds: [],          /* [movieId...] */
-      people: [],         /* [{ type: 'person'|'studio', id, name, role }...] */
-      includeGenres: [],  /* [genreId...] */
-      excludeGenres: [],  /* [genreId...] */
-      moods: [],          /* [moodSlug...] */
-      desiredAspects: [], /* [aspectKey...] */
+      bookSeries: 'any',             /* 'any' | 'standalone' | 'series' */
+      bookCategory: 'any',           /* 'any' | 'fiction' | 'nonfiction' */
+      crossMedia: true,              /* Pull taste across Movies, Shows & Books! */
+      seeds: [],
+      people: [],
+      includeGenres: [],
+      excludeGenres: [],
+      moods: [],
+      desiredAspects: [],
       minRating: 0,
-      mpaa: [],           /* ['G','PG','PG-13','R','NR'] */
+      mpaa: [],
       yearMin: 1920,
       yearMax: 2026,
       runtime: 'any',
@@ -197,7 +230,12 @@
     return h > 0 ? (h + 'h ' + m + 'm') : (m + 'm');
   }
 
+  function formatRatingShort(m) {
+    return m.isBook ? m.ir.toFixed(2) : m.ir.toFixed(1);
+  }
+
   function formatYearSpan(m) {
+    if (m.isBook) return m.y <= 1800 ? 'Classic' : String(m.y || '');
     if (!m.isTv) return String(m.y || '');
     if (m.tvKind === 2) {
       return (m.endYear && m.endYear > m.y) ? (m.y + '–' + m.endYear) : String(m.y || '');
@@ -208,6 +246,12 @@
   }
 
   function formatCardMeta(m) {
+    if (m.isBook) {
+      var bParts = [formatYearSpan(m)];
+      if (m.pages) bParts.push(m.pages + 'p');
+      if (m.directors[0]) bParts.push(m.directors[0]);
+      return esc(bParts.join(' · '));
+    }
     if (!m.isTv) {
       return esc(m.y) + (m.rt ? (' · ' + formatRuntime(m.rt)) : '') + (m.mpaa !== 'NR' ? (' · ' + esc(m.mpaa)) : '');
     }
@@ -223,16 +267,22 @@
     return esc(parts.join(' · '));
   }
 
-  function tvBadgeHtml(m) {
-    if (!m.isTv) return '';
-    if (m.tvKind === 2) return '<span class="card-badge-tv mini">MINI</span>';
-    if (m.seasons) return '<span class="card-badge-tv">TV · ' + m.seasons + 'S</span>';
-    return '<span class="card-badge-tv">TV</span>';
+  function mediaBadgeHtml(m) {
+    if (m.isBook) {
+      return '<span class="card-badge-tv book">' + (m.isNonFiction ? 'BOOK · NF' : 'BOOK') + '</span>';
+    }
+    if (m.isTv) {
+      if (m.tvKind === 2) return '<span class="card-badge-tv mini">MINI</span>';
+      if (m.seasons) return '<span class="card-badge-tv">TV · ' + m.seasons + 'S</span>';
+      return '<span class="card-badge-tv">TV</span>';
+    }
+    return '';
   }
 
-  function tvInlinePillHtml(m) {
-    if (!m.isTv) return '';
-    return '<span class="dd-tv-pill">' + (m.tvKind === 2 ? 'MINI' : 'TV') + '</span>';
+  function inlineMediaPillHtml(m) {
+    if (m.isBook) return '<span class="dd-tv-pill book">BOOK</span>';
+    if (m.isTv) return '<span class="dd-tv-pill">' + (m.tvKind === 2 ? 'MINI' : 'TV') + '</span>';
+    return '';
   }
 
   function tvStatusInfo(m) {
@@ -241,6 +291,16 @@
     if (m.runStatus === 'R') return { label: 'Running', cls: 'status-running' };
     if (m.runStatus === 'E') return { label: 'Ended', cls: 'status-ended' };
     return null;
+  }
+
+  function externalBookUrl(m) {
+    if (m.tc && m.tc.indexOf('gr_') === 0) {
+      return 'https://www.goodreads.com/book/show/' + encodeURIComponent(m.tc.slice(3));
+    }
+    if (m.tc && m.tc.indexOf('ol_') === 0) {
+      return 'https://openlibrary.org/works/' + encodeURIComponent(m.tc.slice(3));
+    }
+    return 'https://www.goodreads.com/search?q=' + encodeURIComponent(m.t + (m.directors[0] ? (' ' + m.directors[0]) : ''));
   }
 
   function formatVotes(v) {
@@ -263,9 +323,9 @@
   function posterHtml(m, alt) {
     if (m.p) {
       return '<img src="' + esc(m.p) + '" alt="' + esc(alt || m.t) + '" loading="lazy" decoding="async" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';">' +
-        '<div class="poster-fallback" style="display:none;"><span>' + esc(m.t) + '</span><small>' + esc(m.y) + '</small></div>';
+        '<div class="poster-fallback" style="display:none;"><span>' + esc(m.t) + '</span><small>' + esc(formatYearSpan(m)) + '</small></div>';
     }
-    return '<div class="poster-fallback"><span>' + esc(m.t) + '</span><small>' + esc(m.y) + '</small></div>';
+    return '<div class="poster-fallback"><span>' + esc(m.t) + '</span><small>' + esc(formatYearSpan(m)) + '</small></div>';
   }
 
   function showToast(msg) {
@@ -302,22 +362,18 @@
 
   /* ---------- Filter Rail Building & Sync ---------- */
   function buildFilterControls() {
-    /* Genre tri-state chips */
     genreChips.innerHTML = catalog.genres.map(function (g, id) {
       return '<button type="button" class="chip" data-gid="' + id + '">' + esc(g) + '</button>';
     }).join('');
 
-    /* Mood chips */
     moodChips.innerHTML = MOOD_META.map(function (mm) {
       return '<button type="button" class="chip" data-mood="' + esc(mm.slug) + '">' + esc(mm.label) + '</button>';
     }).join('');
 
-    /* Craft Aspect chips */
     aspectChips.innerHTML = MOVIE.ASPECTS.map(function (a) {
       return '<button type="button" class="chip" data-asp="' + esc(a.id) + '">' + esc(a.short) + '</button>';
     }).join('');
 
-    /* Browse genre dropdown */
     browseGenre.innerHTML = '<option value="">All Genres</option>' + catalog.genres.map(function (g, id) {
       return '<option value="' + id + '">' + esc(g) + '</option>';
     }).join('');
@@ -325,9 +381,10 @@
 
   function countActiveFilters() {
     var n = 0;
-    if (filters.format !== 'all') n++;
     if (filters.seasons !== 'any') n++;
     if (filters.finishedOnly) n++;
+    if (filters.bookSeries !== 'any') n++;
+    if (filters.bookCategory !== 'any') n++;
     n += filters.seeds.length + filters.people.length + filters.includeGenres.length + filters.excludeGenres.length;
     n += filters.moods.length + filters.desiredAspects.length + filters.mpaa.length;
     if (filters.minRating > 0) n++;
@@ -336,6 +393,7 @@
     if (filters.language !== 'any') n++;
     if (filters.watchlistOnly) n++;
     if (filters.includeSeen) n++;
+    if (!filters.crossMedia) n++;
     return n;
   }
 
@@ -344,45 +402,103 @@
     railActiveSummary.textContent = activeN > 0 ? (activeN + ' active filter' + (activeN === 1 ? '' : 's')) : 'All criteria open';
     mobileFilterBadge.hidden = activeN === 0;
 
-    /* Format segmented buttons (both rail & quick toolbar) */
+    var fmt = filters.format;
+    var isTvMode = fmt === 'tv';
+    var isBookMode = fmt === 'book';
+
+    /* Sync ALL 3 section switchers (top Medium Deck, rail Format Seg, quick Results Bar) */
+    if (mediumTabs) {
+      mediumTabs.querySelectorAll('.medium-tab').forEach(function (el) {
+        var on = el.dataset.fmt === fmt;
+        el.classList.toggle('active', on);
+        el.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+    }
     formatSeg.querySelectorAll('.pill-btn').forEach(function (el) {
-      el.classList.toggle('active', el.dataset.fmt === filters.format);
+      el.classList.toggle('active', el.dataset.fmt === fmt);
     });
     if (quickFormatSeg) {
       quickFormatSeg.querySelectorAll('.qf-btn').forEach(function (el) {
-        el.classList.toggle('active', el.dataset.fmt === filters.format);
+        el.classList.toggle('active', el.dataset.fmt === fmt);
       });
     }
 
-    /* TV-specific Series Length & Completed toggle */
-    var isTvMode = filters.format === 'tv';
+    /* Medium-specific filter panels */
     tvFiltersBlock.hidden = !isTvMode;
     seasonsSeg.querySelectorAll('.pill-btn').forEach(function (el) {
       el.classList.toggle('active', el.dataset.sn === filters.seasons);
     });
     toggleFinishedOnly.checked = !!filters.finishedOnly;
 
-    /* Runtime / Episode Length dynamic labels */
-    if (isTvMode) {
+    bookFiltersBlock.hidden = !isBookMode;
+    bookSeriesSeg.querySelectorAll('.pill-btn').forEach(function (el) {
+      el.classList.toggle('active', el.dataset.bs === filters.bookSeries);
+    });
+    bookCatSeg.querySelectorAll('.pill-btn').forEach(function (el) {
+      el.classList.toggle('active', el.dataset.bc === filters.bookCategory);
+    });
+
+    /* Adaptive labels per active section */
+    if (isBookMode) {
+      peopleLabel.textContent = 'Authors & Publishers';
+      peopleInput.placeholder = 'Andy Weir, Sanderson, R.F. Kuang, Tor, Penguin…';
+      eraLabel.textContent = 'Publication Era';
+      runtimeLabel.textContent = 'Book Length';
+      rtBtnShort.textContent = '<260p';
+      rtBtnStd.textContent = '260–450p';
+      rtBtnEpic.textContent = '450p+';
+      minRatingLabel.textContent = 'Minimum Book Rating';
+      minRatingSlider.min = '0';
+      minRatingSlider.max = '4.5';
+      minRatingSlider.step = '0.1';
+      mpaaBlock.hidden = true;
+      langBlock.hidden = true;
+    } else if (isTvMode) {
+      peopleLabel.textContent = 'Creators, Actors & Networks';
+      peopleInput.placeholder = 'Vince Gilligan, HBO, Apple TV+, Netflix, FX…';
+      eraLabel.textContent = 'Release Era';
       runtimeLabel.textContent = 'Episode Length';
       rtBtnShort.textContent = '≤35m';
       rtBtnStd.textContent = '36–55m';
       rtBtnEpic.textContent = '55m+';
+      minRatingLabel.textContent = 'Minimum IMDb Rating';
+      minRatingSlider.min = '0';
+      minRatingSlider.max = '8.5';
+      minRatingSlider.step = '0.5';
+      mpaaBlock.hidden = false;
+      langBlock.hidden = false;
     } else {
+      peopleLabel.textContent = fmt === 'all' ? 'Directors, Creators, Authors & Networks' : 'Directors, Actors & Studios';
+      peopleInput.placeholder = fmt === 'all' ? 'Nolan, Sanderson, Vince Gilligan, HBO, A24…' : 'Christopher Nolan, Hans Zimmer, A24, Margot Robbie…';
+      eraLabel.textContent = 'Release Era';
       runtimeLabel.textContent = 'Runtime';
       rtBtnShort.textContent = '<100m';
       rtBtnStd.textContent = '100–135m';
       rtBtnEpic.textContent = '135m+';
+      minRatingLabel.textContent = 'Minimum IMDb Rating';
+      minRatingSlider.min = '0';
+      minRatingSlider.max = '8.5';
+      minRatingSlider.step = '0.5';
+      mpaaBlock.hidden = false;
+      langBlock.hidden = false;
     }
+
+    /* Relabel shared Craft Aspect chips nicely when browsing Books */
+    aspectChips.querySelectorAll('.chip').forEach(function (el) {
+      var k = el.dataset.asp;
+      var base = MOVIE.ASPECTS.find(function (a) { return a.id === k; });
+      if (base) el.textContent = (isBookMode && BOOK_ASPECT_SHORT[k]) ? BOOK_ASPECT_SHORT[k] : base.short;
+    });
 
     /* Seed tokens */
     seedTokens.innerHTML = filters.seeds.map(function (id) {
       var m = catalog.byId[id];
       if (!m) return '';
-      return '<span class="token"><span>' + esc(m.t) + '</span><button type="button" class="token-x" data-rm-seed="' + id + '" aria-label="Remove ' + esc(m.t) + '">×</button></span>';
+      var tag = m.isBook ? 'Book' : (m.isTv ? 'Show' : 'Film');
+      return '<span class="token"><span class="token-role">' + tag + '</span><span>' + esc(m.t) + '</span><button type="button" class="token-x" data-rm-seed="' + id + '" aria-label="Remove ' + esc(m.t) + '">×</button></span>';
     }).join('');
 
-    /* People / Studio / Network tokens */
+    /* People / Author / Studio / Network / Publisher tokens */
     peopleTokens.innerHTML = filters.people.map(function (p, idx) {
       return '<span class="token"><span class="token-role">' + esc(p.role || 'Crew') + '</span><span>' + esc(p.name) + '</span><button type="button" class="token-x" data-rm-person="' + idx + '" aria-label="Remove ' + esc(p.name) + '">×</button></span>';
     }).join('');
@@ -410,7 +526,11 @@
 
     /* Rating, MPAA, Era, Runtime, Lang, Dial, Toggles */
     minRatingSlider.value = String(filters.minRating);
-    minRatingVal.textContent = filters.minRating > 0 ? (filters.minRating.toFixed(1) + '+') : 'Any';
+    if (filters.minRating > 0) {
+      minRatingVal.textContent = isBookMode ? (filters.minRating.toFixed(1) + '★+') : (filters.minRating.toFixed(1) + '+');
+    } else {
+      minRatingVal.textContent = 'Any';
+    }
 
     var mpSet = new Set(filters.mpaa);
     mpaaChips.querySelectorAll('.pill-btn').forEach(function (el) {
@@ -419,7 +539,7 @@
 
     yearMinIn.value = String(filters.yearMin);
     yearMaxIn.value = String(filters.yearMax);
-    eraVal.textContent = filters.yearMin + ' – ' + filters.yearMax;
+    eraVal.textContent = (isBookMode && filters.yearMin <= 1920) ? ('All – ' + filters.yearMax) : (filters.yearMin + ' – ' + filters.yearMax);
     eraPresets.querySelectorAll('.mini-pill').forEach(function (el) {
       var parts = el.dataset.era.split(',');
       el.classList.toggle('active', Number(parts[0]) === filters.yearMin && Number(parts[1]) === filters.yearMax);
@@ -438,8 +558,35 @@
     else if (filters.discovery <= 80) discoveryVal.textContent = 'Offbeat';
     else discoveryVal.textContent = 'Hidden Gems';
 
+    toggleCrossMedia.checked = filters.crossMedia !== false;
     toggleWlOnly.checked = !!filters.watchlistOnly;
     toggleIncludeSeen.checked = !!filters.includeSeen;
+  }
+
+  function setFormatFilter(fmt) {
+    if (!fmt || filters.format === fmt) return;
+    var wasBook = filters.format === 'book';
+    var nowBook = fmt === 'book';
+    filters.format = fmt;
+    if (fmt !== 'tv') {
+      filters.seasons = 'any';
+      filters.finishedOnly = false;
+    }
+    if (fmt !== 'book') {
+      filters.bookSeries = 'any';
+      filters.bookCategory = 'any';
+    }
+    /* Reset minRating when crossing between 5-star Book scale and 10-point IMDb scale */
+    if (wasBook !== nowBook) {
+      filters.minRating = 0;
+      if (nowBook) {
+        filters.mpaa = [];
+        filters.language = 'any';
+      }
+    }
+    recLimit = 37;
+    syncFilterUi();
+    renderDiscover();
   }
 
   function addSeedMovie(id) {
@@ -452,7 +599,7 @@
     syncFilterUi();
     if (activeView !== 'discover') setView('discover');
     else renderDiscover();
-    showToast('Matching titles like "' + catalog.byId[id].t + '"');
+    showToast('Matching titles like "' + catalog.byId[id].t + '" across ' + (filters.format === 'all' ? 'all 3 sections' : filters.format === 'book' ? 'Books' : filters.format === 'tv' ? 'Shows' : 'Movies'));
   }
 
   function addPersonFilter(entity) {
@@ -460,13 +607,21 @@
     if (!exists) {
       filters.people.push({ type: entity.type, id: entity.id, name: entity.name, role: entity.role });
     }
+    /* If user clicked an Author while in Movies/Shows with 0 hits, check if switching to All/Books helps */
+    if (entity.role === 'Author' && filters.format !== 'book' && filters.format !== 'all') {
+      filters.format = 'book';
+    } else if (entity.role === 'Publisher' && filters.format !== 'book' && filters.format !== 'all') {
+      filters.format = 'book';
+    } else if (entity.role === 'Network' && filters.format === 'book') {
+      filters.format = 'tv';
+    }
     syncFilterUi();
     if (activeView !== 'discover') setView('discover');
     else renderDiscover();
     showToast('Filtered by ' + entity.name);
   }
 
-  /* ---------- Render Calibration Strip ---------- */
+  /* ---------- Render Calibration Strip (Section-aware + Cross-Media) ---------- */
   function renderCalibration() {
     var seenCnt = store.getCounts().seen;
     if (calDismissed || seenCnt >= 5 || !catalog.starterIds.length) {
@@ -474,7 +629,19 @@
       return;
     }
     calBar.hidden = false;
-    var unseenStarters = catalog.starterIds.filter(function (id) { return !store.isSeen(id); }).slice(0, 12);
+
+    /* Put active section's starters first, followed by cross-media starters so users immediately see all 3 sections connect! */
+    var ordered = [];
+    var used = new Set();
+    if (filters.format !== 'all' && catalog.starterIdsByMedia && catalog.starterIdsByMedia[filters.format]) {
+      catalog.starterIdsByMedia[filters.format].slice(0, 5).forEach(function (id) {
+        if (!store.isSeen(id) && !used.has(id)) { ordered.push(id); used.add(id); }
+      });
+    }
+    catalog.starterIds.forEach(function (id) {
+      if (!store.isSeen(id) && !used.has(id)) { ordered.push(id); used.add(id); }
+    });
+    var unseenStarters = ordered.slice(0, 12);
     if (!unseenStarters.length) {
       calBar.hidden = true;
       return;
@@ -485,11 +652,14 @@
       var stars = [1, 2, 3, 4, 5].map(function (s) {
         return '<button type="button" class="cal-star-btn" data-cal-rate="' + id + '" data-stars="' + s + '" title="Rate ' + esc(m.t) + ' ' + s + '★">★</button>';
       }).join('');
+      var tagHtml = m.isBook
+        ? '<span class="cal-tv-tag book">BOOK</span>'
+        : (m.isTv ? ('<span class="cal-tv-tag">' + (m.tvKind === 2 ? 'MINI' : 'TV') + '</span>') : '');
       return (
         '<div class="cal-card">' +
           '<button type="button" class="cal-poster-btn" data-open-rate="' + id + '" title="Rate & tag what you liked about ' + esc(m.t) + '">' +
             posterHtml(m) +
-            (m.isTv ? ('<span class="cal-tv-tag">' + (m.tvKind === 2 ? 'MINI' : 'TV') + '</span>') : '') +
+            tagHtml +
           '</button>' +
           '<span class="cal-card-title" title="' + esc(m.t) + '">' + esc(m.t) + '</span>' +
           '<div class="cal-stars">' + stars + '</div>' +
@@ -503,7 +673,9 @@
     opts = opts || {};
     var m = item.movie || item;
     var matchPct = item.matchPct || 0;
-    var defaultCredit = m.isTv ? (m.studios[0] || m.directors[0] || '') : (m.directors[0] || '');
+    var defaultCredit = m.isBook
+      ? (m.series || m.directors[0] || '')
+      : (m.isTv ? (m.studios[0] || m.directors[0] || '') : (m.directors[0] || ''));
     var reason = (item.reasons && item.reasons[0]) ? item.reasons[0].text : (m.genres.slice(0, 2).join(' · ') + (defaultCredit ? (' · ' + defaultCredit) : ''));
     var wl = store.isWatchlisted(m.id);
     var seenRec = store.getSeen(m.id);
@@ -513,15 +685,15 @@
         '<div class="poster-box" data-open-detail="' + m.id + '">' +
           posterHtml(m) +
           (matchPct ? ('<span class="card-badge-tl">' + matchPct + '%</span>') : '') +
-          '<span class="card-badge-tr">★ ' + m.ir.toFixed(1) + '</span>' +
-          tvBadgeHtml(m) +
+          '<span class="card-badge-tr">★ ' + formatRatingShort(m) + '</span>' +
+          mediaBadgeHtml(m) +
         '</div>' +
         '<div class="card-body">' +
           '<h3 class="card-title" data-open-detail="' + m.id + '">' + esc(m.t) + '</h3>' +
           '<div class="card-meta">' + formatCardMeta(m) + '</div>' +
           '<div class="card-reason">' + esc(reason) + '</div>' +
           '<div class="card-actions">' +
-            '<button type="button" class="card-act-btn" data-open-rate="' + m.id + '">' + (seenRec ? (seenRec.r + '★') : 'Seen') + '</button>' +
+            '<button type="button" class="card-act-btn" data-open-rate="' + m.id + '">' + (seenRec ? (seenRec.r + '★') : (m.isBook ? 'Read' : 'Seen')) + '</button>' +
             '<button type="button" class="card-act-btn' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? 'Saved' : '+ List') + '</button>' +
             (!opts.hideDismiss ? '<button type="button" class="card-act-btn icon-only" data-add-seed="' + m.id + '" title="Find titles similar to ' + esc(m.t) + '">≈</button>' : '') +
             (!opts.hideDismiss ? '<button type="button" class="card-act-btn icon-only" data-dismiss="' + m.id + '" title="Not interested">×</button>' : '') +
@@ -555,28 +727,56 @@
     }).join('');
 
     var creditsParts = [];
-    if (m.directors.length) {
-      creditsParts.push('<strong>' + (m.isTv ? 'Created by:' : 'Director:') + '</strong> ' + esc(m.directors.slice(0, 3).join(', ')));
-    }
-    if (m.cast.length) creditsParts.push('<strong>Cast:</strong> ' + esc(m.cast.slice(0, 4).join(', ')));
-    if (m.isTv && m.studios.length) {
-      creditsParts.push('<strong>Network:</strong> ' + esc(m.studios.slice(0, 2).join(', ')));
-    } else if (m.composers.length) {
-      creditsParts.push('<strong>Score:</strong> ' + esc(m.composers.join(', ')));
+    if (m.isBook) {
+      if (m.directors.length) creditsParts.push('<strong>Author:</strong> ' + esc(m.directors.join(', ')));
+      if (m.series) creditsParts.push('<strong>Series:</strong> ' + esc(m.series));
+      if (m.studios.length) creditsParts.push('<strong>Publisher:</strong> ' + esc(m.studios[0]));
+    } else {
+      if (m.directors.length) {
+        creditsParts.push('<strong>' + (m.isTv ? 'Created by:' : 'Director:') + '</strong> ' + esc(m.directors.slice(0, 3).join(', ')));
+      }
+      if (m.cast.length) creditsParts.push('<strong>Cast:</strong> ' + esc(m.cast.slice(0, 4).join(', ')));
+      if (m.isTv && m.studios.length) {
+        creditsParts.push('<strong>Network:</strong> ' + esc(m.studios.slice(0, 2).join(', ')));
+      } else if (m.composers.length) {
+        creditsParts.push('<strong>Score:</strong> ' + esc(m.composers.join(', ')));
+      }
     }
 
     var statusInfo = tvStatusInfo(m);
-    var tvMetaHtml = '';
-    if (m.isTv) {
-      if (m.tvKind === 2) {
-        tvMetaHtml += '<span>· Miniseries' + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
-      } else if (m.seasons) {
-        tvMetaHtml += '<span>· ' + m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons') + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+    var topPillsHtml = '';
+    if (m.isBook) {
+      topPillsHtml += '<span class="spot-format-pill book">Book</span>';
+      topPillsHtml += '<span class="spot-format-pill status-ended">' + (m.isNonFiction ? 'Non-Fiction' : 'Fiction') + '</span>';
+    } else if (m.isTv) {
+      topPillsHtml += '<span class="spot-format-pill">' + (m.tvKind === 2 ? 'Miniseries' : 'TV Series') + '</span>';
+      if (statusInfo && m.tvKind !== 2) {
+        topPillsHtml += '<span class="spot-format-pill ' + statusInfo.cls + '">' + esc(statusInfo.label) + '</span>';
       }
-      if (m.rt) tvMetaHtml += '<span>· ' + m.rt + 'm/ep</span>';
-    } else {
-      if (m.rt) tvMetaHtml += '<span>· ' + formatRuntime(m.rt) + '</span>';
     }
+
+    var metaExtraHtml = '';
+    if (m.isBook) {
+      if (m.pages) metaExtraHtml += '<span>· ' + m.pages + ' pages</span>';
+      if (m.series) metaExtraHtml += '<span class="meta-pill">' + esc(m.series) + '</span>';
+    } else if (m.isTv) {
+      if (m.tvKind === 2) {
+        metaExtraHtml += '<span>· Miniseries' + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      } else if (m.seasons) {
+        metaExtraHtml += '<span>· ' + m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons') + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      }
+      if (m.rt) metaExtraHtml += '<span>· ' + m.rt + 'm/ep</span>';
+    } else {
+      if (m.rt) metaExtraHtml += '<span>· ' + formatRuntime(m.rt) + '</span>';
+    }
+
+    var ratingChip = m.isBook
+      ? ('<span class="imdb-chip">★ ' + m.ir.toFixed(2) + ' (' + formatVotes(m.iv) + ' ratings)</span>')
+      : ('<span class="imdb-chip">IMDb ' + m.ir.toFixed(1) + ' (' + formatVotes(m.iv) + ')</span>');
+
+    var eyebrowTxt = filters.watchlistOnly
+      ? '#1 Pick From Your Saved List'
+      : (m.isBook ? '#1 Next Read For You' : '#1 Next Watch For You');
 
     spotlightWrap.innerHTML =
       '<article class="spotlight" data-mid="' + m.id + '">' +
@@ -586,18 +786,17 @@
           '<div class="spot-poster-wrap" data-open-detail="' + m.id + '">' + posterHtml(m) + '</div>' +
           '<div class="spot-copy">' +
             '<div class="spot-top-row">' +
-              '<span class="eyebrow">' + (filters.watchlistOnly ? '#1 Pick From Your Watchlist' : '#1 Next Watch For You') + '</span>' +
+              '<span class="eyebrow">' + eyebrowTxt + '</span>' +
               '<span class="match-badge">' + top.matchPct + '% Match</span>' +
-              (m.isTv ? ('<span class="spot-format-pill">' + (m.tvKind === 2 ? 'Miniseries' : 'TV Series') + '</span>') : '') +
-              (statusInfo && m.tvKind !== 2 ? ('<span class="spot-format-pill ' + statusInfo.cls + '">' + esc(statusInfo.label) + '</span>') : '') +
+              topPillsHtml +
             '</div>' +
             '<h2 class="spot-title" data-open-detail="' + m.id + '">' + esc(m.t) + '</h2>' +
             (m.tl ? ('<p class="spot-tagline">“' + esc(m.tl) + '”</p>') : '') +
             '<div class="meta-strip">' +
               '<span>' + esc(formatYearSpan(m)) + '</span>' +
-              tvMetaHtml +
-              (m.mpaa !== 'NR' ? ('<span class="meta-pill">' + esc(m.mpaa) + '</span>') : '') +
-              '<span class="imdb-chip">IMDb ' + m.ir.toFixed(1) + ' (' + formatVotes(m.iv) + ')</span>' +
+              metaExtraHtml +
+              (!m.isBook && m.mpaa !== 'NR' ? ('<span class="meta-pill">' + esc(m.mpaa) + '</span>') : '') +
+              ratingChip +
               (m.mc ? ('<span class="meta-pill">Metacritic ' + m.mc + '</span>') : '') +
               '<span>· ' + esc(m.genres.slice(0, 3).join(', ')) + '</span>' +
             '</div>' +
@@ -606,9 +805,9 @@
             '<div class="reason-row">' + reasonsHtml + '</div>' +
             '<div class="breakdown-grid">' + bdHtml + '</div>' +
             '<div class="spot-actions">' +
-              '<button type="button" class="btn btn-primary" data-open-detail="' + m.id + '">' + (m.isTv ? 'Inspect Show' : 'Inspect Film') + '</button>' +
-              '<button type="button" class="btn btn-subtle" data-open-rate="' + m.id + '">' + (seenRec ? ('Rated ' + seenRec.r + '★ · Edit') : 'Mark Seen & Rate') + '</button>' +
-              '<button type="button" class="btn btn-subtle' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? '✓ On Watchlist' : '+ Want to See') + '</button>' +
+              '<button type="button" class="btn btn-primary" data-open-detail="' + m.id + '">' + (m.isBook ? 'Inspect Book' : (m.isTv ? 'Inspect Show' : 'Inspect Film')) + '</button>' +
+              '<button type="button" class="btn btn-subtle" data-open-rate="' + m.id + '">' + (seenRec ? ('Rated ' + seenRec.r + '★ · Edit') : (m.isBook ? 'Mark Read & Rate' : 'Mark Seen & Rate')) + '</button>' +
+              '<button type="button" class="btn btn-subtle' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? '✓ On Saved List' : (m.isBook ? '+ Want to Read' : '+ Want to Watch')) + '</button>' +
               '<button type="button" class="btn btn-ghost" data-add-seed="' + m.id + '">More Like This</button>' +
               '<button type="button" class="btn btn-ghost danger" data-dismiss="' + m.id + '">Not Interested</button>' +
             '</div>' +
@@ -617,27 +816,49 @@
       '</article>';
   }
 
+  function updateCrossPulse(ts) {
+    if (!crossPulseText) return;
+    if (ts.seenCount === 0) {
+      crossPulseText.textContent = 'Connected taste engine · Movies, Shows & Books all learn from each other';
+      return;
+    }
+    if (!filters.crossMedia && filters.format !== 'all') {
+      crossPulseText.textContent = 'Single-section mode · Enable cross-media pull in Fine-Tune to blend all 3';
+      return;
+    }
+    var parts = [];
+    if (ts.seenMovies) parts.push(ts.seenMovies + (ts.seenMovies === 1 ? ' Movie' : ' Movies'));
+    if (ts.seenShows) parts.push(ts.seenShows + (ts.seenShows === 1 ? ' Show' : ' Shows'));
+    if (ts.seenBooks) parts.push(ts.seenBooks + (ts.seenBooks === 1 ? ' Book' : ' Books'));
+    crossPulseText.textContent = 'Pulling taste from ' + parts.join(' · ');
+  }
+
   function renderDiscover() {
     if (!catalog) return;
     renderCalibration();
 
     var out = engine.recommend(catalog, store.getData(), filters, recLimit);
     lastRecOutput = out;
+    updateCrossPulse(out.tasteSummary);
 
-    var unit = filters.format === 'tv' ? 'TV shows' : (filters.format === 'movie' ? 'movies' : 'titles');
+    var unit = filters.format === 'book' ? 'books' : (filters.format === 'tv' ? 'shows' : (filters.format === 'movie' ? 'movies' : 'titles'));
     var countTxt = out.totalMatched.toLocaleString() + ' matching ' + unit + ' · ' + out.elapsedMs + 'ms';
     resultsStats.textContent = countTxt;
     mobileMatchCount.textContent = out.totalMatched.toLocaleString() + ' matches';
 
     if (filters.watchlistOnly) {
-      resultsHeading.textContent = 'Ranked From Your Watchlist';
+      resultsHeading.textContent = 'Ranked From Your Saved List';
     } else if (filters.seeds.length > 0) {
       var names = filters.seeds.slice(0, 2).map(function (id) { return catalog.byId[id].t; }).join(' + ');
-      resultsHeading.textContent = 'Closest Matches To ' + names;
+      resultsHeading.textContent = (filters.format === 'book' ? 'Books Like ' : (filters.format === 'tv' ? 'Shows Like ' : (filters.format === 'movie' ? 'Movies Like ' : 'Matches Like '))) + names;
     } else if (out.hasPersonalSignals) {
-      resultsHeading.textContent = filters.format === 'tv' ? 'TV Shows Tailored For Your Taste' : (filters.format === 'movie' ? 'Movies Tailored For Your Taste' : 'Tailored For Your Taste');
+      resultsHeading.textContent = filters.format === 'book'
+        ? 'Books Tailored For Your Taste'
+        : (filters.format === 'tv' ? 'Shows Tailored For Your Taste' : (filters.format === 'movie' ? 'Movies Tailored For Your Taste' : 'Movies, Shows & Books For You'));
     } else {
-      resultsHeading.textContent = filters.format === 'tv' ? 'Top Acclaimed TV Shows' : (filters.format === 'movie' ? 'Top Acclaimed Movies' : 'Top Acclaimed Movies & Shows');
+      resultsHeading.textContent = filters.format === 'book'
+        ? 'Top Acclaimed Books'
+        : (filters.format === 'tv' ? 'Top Acclaimed Shows' : (filters.format === 'movie' ? 'Top Acclaimed Movies' : 'Top Acclaimed Across All Three'));
     }
 
     if (out.results.length === 0) {
@@ -656,14 +877,13 @@
     recMoreWrap.hidden = out.results.length >= out.totalMatched || recLimit >= 180;
   }
 
-  /* ---------- Render My Ratings & Taste DNA View ---------- */
+  /* ---------- Render My Ratings & Cross-Media Taste DNA View ---------- */
   function renderProfileView() {
     if (!catalog) return;
-    var out = engine.recommend(catalog, store.getData(), createDefaultFilters(), 10);
+    var out = engine.recommend(catalog, store.getData(), createDefaultFilters('all'), 10);
     var ts = out.tasteSummary;
     var data = store.getData();
 
-    /* DNA summary cards */
     var aspectMax = Math.max(0.5, ts.topAspects.length ? Math.abs(ts.topAspects[0].val) : 1);
     var aspBars = ts.topAspects.slice(0, 5).map(function (a) {
       var pct = Math.max(12, Math.min(100, Math.round((Math.max(0, a.val) / aspectMax) * 100)));
@@ -674,34 +894,34 @@
       ? ts.topGenres.map(function (g) {
           return '<button type="button" class="person-link" data-quick-genre="' + g.id + '">' + esc(g.name) + '</button>';
         }).join('')
-      : '<span class="fg-hint">Rate 2+ movies or shows to reveal your top genres.</span>';
+      : '<span class="fg-hint">Rate 2+ movies, shows, or books to reveal your top genres.</span>';
 
     var pplChips = ts.topPeople.length
       ? ts.topPeople.map(function (p) {
           return '<button type="button" class="person-link" data-jump-person="' + p.id + '">' + esc(p.name) + '</button>';
         }).join('')
-      : '<span class="fg-hint">Rate movies &amp; shows and tag aspects to discover your favorite directors, creators &amp; actors.</span>';
+      : '<span class="fg-hint">Rate titles &amp; tag aspects to surface your favorite directors, authors, creators &amp; actors.</span>';
 
     dnaPanel.innerHTML =
       '<div class="dna-card">' +
-        '<h3>Your Viewing Stats</h3>' +
+        '<h3>Cross-Media Viewing &amp; Reading</h3>' +
         '<div class="dna-big-stats">' +
-          '<div><div class="dna-stat-num">' + ts.seenCount + '</div><div class="dna-stat-lbl">Titles Rated</div></div>' +
-          '<div><div class="dna-stat-num">' + (ts.seenCount ? (ts.avgRating.toFixed(1) + '★') : '—') + '</div><div class="dna-stat-lbl">Avg Rating</div></div>' +
-          '<div><div class="dna-stat-num">' + data.watchlist.length + '</div><div class="dna-stat-lbl">Watchlist</div></div>' +
+          '<div><div class="dna-stat-num">' + ts.seenMovies + '</div><div class="dna-stat-lbl">Movies</div></div>' +
+          '<div><div class="dna-stat-num">' + ts.seenShows + '</div><div class="dna-stat-lbl">Shows</div></div>' +
+          '<div><div class="dna-stat-num">' + ts.seenBooks + '</div><div class="dna-stat-lbl">Books</div></div>' +
+          '<div><div class="dna-stat-num">' + (ts.seenCount ? (ts.avgRating.toFixed(1) + '★') : '—') + '</div><div class="dna-stat-lbl">Avg</div></div>' +
         '</div>' +
         '<div class="person-links">' + genChips + '</div>' +
       '</div>' +
       '<div class="dna-card">' +
-        '<h3>Craft Priorities Learned</h3>' +
-        (ts.seenCount ? ('<div class="dna-bars">' + aspBars + '</div>') : '<span class="fg-hint">Tag what you loved (Story, Score, Cinematography, Twists…) when rating a movie or show.</span>') +
+        '<h3>Shared Craft DNA Learned</h3>' +
+        (ts.seenCount ? ('<div class="dna-bars">' + aspBars + '</div>') : '<span class="fg-hint">Tag what you loved (Story, Worldbuilding, Twists, Prose/Directing…) when rating any title.</span>') +
       '</div>' +
       '<div class="dna-card">' +
-        '<h3>Top Filmmakers, Creators &amp; Cast</h3>' +
+        '<h3>Top Filmmakers, Authors &amp; Cast</h3>' +
         '<div class="person-links">' + pplChips + '</div>' +
       '</div>';
 
-    /* Watched list */
     var entries = Object.keys(data.seen).map(function (idStr) {
       return { id: Number(idStr), movie: catalog.byId[Number(idStr)], rec: data.seen[idStr] };
     }).filter(function (x) { return !!x.movie; });
@@ -715,7 +935,7 @@
     });
 
     if (!entries.length) {
-      seenList.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><h3>No watched titles logged yet</h3><p>Use the search bar above to log movies or TV shows you\'ve seen, rate them, and tell us what you loved about them.</p></div>';
+      seenList.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><h3>No rated titles logged yet</h3><p>Log movies, TV shows, or books above — every rating sharpens recommendations across all three sections.</p></div>';
       return;
     }
 
@@ -733,7 +953,7 @@
           '<img class="seen-poster" src="' + esc(m.p) + '" alt="' + esc(m.t) + '" data-open-detail="' + m.id + '">' +
           '<div class="seen-info">' +
             '<div class="seen-top">' +
-              '<span class="seen-title" data-open-detail="' + m.id + '">' + esc(m.t) + tvInlinePillHtml(m) + ' <small style="color:var(--ink-muted);font-weight:500;">(' + esc(formatYearSpan(m)) + ')</small></span>' +
+              '<span class="seen-title" data-open-detail="' + m.id + '">' + esc(m.t) + inlineMediaPillHtml(m) + ' <small style="color:var(--ink-muted);font-weight:500;">(' + esc(formatYearSpan(m)) + ')</small></span>' +
               '<span class="seen-stars">' + e.rec.r.toFixed(1) + ' ★</span>' +
             '</div>' +
             (tags.length ? ('<div class="seen-tags">' + tags.join('') + '</div>') : '') +
@@ -749,7 +969,7 @@
     }).join('');
   }
 
-  /* ---------- Render Watchlist View ---------- */
+  /* ---------- Render Saved List View ---------- */
   function renderWatchlistView() {
     if (!catalog) return;
     var wl = store.getData().watchlist;
@@ -776,29 +996,32 @@
     var sortBy = browseSort.value;
 
     var list = catalog.movies.filter(function (m) {
-      if (fmt === 'movie' && m.isTv) return false;
+      if (fmt === 'movie' && !m.isMovie) return false;
       if (fmt === 'tv' && !m.isTv) return false;
+      if (fmt === 'book' && !m.isBook) return false;
       if (gid >= 0 && !m.gSet.has(gid)) return false;
       if (q && m.searchTitle.indexOf(q) < 0 && m.searchPeople.indexOf(q) < 0) return false;
       return true;
     });
 
-    if (sortBy === 'imdb') list.sort(function (a, b) { return (b.ir - a.ir) || (b.iv - a.iv); });
+    if (sortBy === 'imdb') list.sort(function (a, b) { return (b.ir10 - a.ir10) || (b.iv - a.iv); });
     else if (sortBy === 'votes') list.sort(function (a, b) { return b.iv - a.iv; });
     else if (sortBy === 'newest') list.sort(function (a, b) { return (b.y - a.y) || (b.iv - a.iv); });
     else if (sortBy === 'gems') {
-      list = list.filter(function (m) { return m.iv < 180000 && m.ir >= 7.3; });
-      list.sort(function (a, b) { return (b.ir - a.ir) || (a.iv - b.iv); });
+      list = list.filter(function (m) { return m.iv < 180000 && m.ir10 >= 7.3; });
+      list.sort(function (a, b) { return (b.ir10 - a.ir10) || (a.iv - b.iv); });
     } else if (sortBy === 'short') {
       list = list.filter(function (m) {
-        return m.isTv ? (m.rt > 0 && m.rt <= 38) : (m.rt >= 60 && m.rt <= 105);
+        if (m.isBook) return m.pages > 0 && m.pages <= 280;
+        if (m.isTv) return m.rt > 0 && m.rt <= 38;
+        return m.rt >= 60 && m.rt <= 105;
       });
       list.sort(function (a, b) { return b.bq - a.bq; });
     } else {
       list.sort(function (a, b) { return b.bq - a.bq; });
     }
 
-    var noun = fmt === 'tv' ? 'TV shows' : (fmt === 'movie' ? 'movies' : 'movies & TV shows');
+    var noun = fmt === 'book' ? 'books' : (fmt === 'tv' ? 'shows' : (fmt === 'movie' ? 'movies' : 'movies, shows & books'));
     browseSub.textContent = list.length.toLocaleString() + ' ' + noun + ' matching archive view · sorted by ' + browseSort.options[browseSort.selectedIndex].text;
     var slice = list.slice(0, browseShown);
     browseGrid.innerHTML = slice.map(function (m) {
@@ -807,12 +1030,13 @@
     browseMoreWrap.hidden = slice.length >= list.length;
   }
 
-  /* ---------- Movie / Show Detail Modal ---------- */
+  /* ---------- Detail Modal (with Cross-Media Adaptations & Companion Strip!) ---------- */
   function openDetailModal(movieId) {
     var m = catalog.byId[Number(movieId)];
     if (!m) return;
     var wl = store.isWatchlisted(m.id);
     var seenRec = store.getSeen(m.id);
+    var linked = engine.getLinkedCrossMedia(catalog, m.id);
     var sim = engine.findSimilarMovies(catalog, m.id, 6);
     var bgStyle = (m.bg || m.p) ? ('background-image:url(\'' + esc(m.bg || m.p) + '\')') : '';
 
@@ -825,7 +1049,9 @@
 
     var craftTop = [];
     for (var ai = 0; ai < 12; ai++) {
-      craftTop.push({ label: engine.ASPECT_LABELS[engine.ASPECT_KEYS[ai]], pct: Math.round(m.asp[ai] * 100) });
+      var ak = engine.ASPECT_KEYS[ai];
+      var lbl = (m.isBook && BOOK_ASPECT_SHORT[ak]) ? BOOK_ASPECT_SHORT[ak] : engine.ASPECT_LABELS[ak];
+      craftTop.push({ label: lbl, pct: Math.round(m.asp[ai] * 100) });
     }
     craftTop.sort(function (a, b) { return b.pct - a.pct; });
 
@@ -838,29 +1064,80 @@
       );
     }).join('');
 
+    var adaptHtml = '';
+    if (linked.length) {
+      adaptHtml =
+        '<div>' +
+          '<h3 class="fg-label" style="margin:0 0 10px;">Also In Movies, Shows &amp; Books</h3>' +
+          '<div class="adapt-strip">' +
+            linked.map(function (item) {
+              var o = item.movie;
+              var tag = o.isBook ? 'Book' : (o.isTv ? 'Show' : 'Movie');
+              return (
+                '<button type="button" class="adapt-card" data-open-detail="' + o.id + '">' +
+                  '<img src="' + esc(o.p) + '" alt="' + esc(o.t) + '" loading="lazy">' +
+                  '<div class="adapt-copy">' +
+                    '<span class="adapt-rel">' + esc(item.relation) + '</span>' +
+                    '<span class="adapt-title">' + esc(o.t) + '</span>' +
+                    '<span class="adapt-meta">' + tag + ' · ' + esc(formatYearSpan(o)) + ' · ★ ' + formatRatingShort(o) + '</span>' +
+                  '</div>' +
+                '</button>'
+              );
+            }).join('') +
+          '</div>' +
+        '</div>';
+    }
+
     var simHtml = sim.map(function (s) {
+      var sm = s.movie;
+      var mTag = sm.isBook ? ' · BOOK' : (sm.isTv ? ' · TV' : (m.media !== sm.media ? ' · FILM' : ''));
       return (
-        '<button type="button" class="sim-card" data-open-detail="' + s.movie.id + '">' +
-          '<img src="' + esc(s.movie.p) + '" alt="' + esc(s.movie.t) + '" loading="lazy">' +
-          '<span class="sim-title">' + esc(s.movie.t) + '</span>' +
-          '<span class="sim-sub">' + s.matchPct + '% · ★ ' + s.movie.ir.toFixed(1) + (s.movie.isTv ? ' · TV' : '') + '</span>' +
+        '<button type="button" class="sim-card" data-open-detail="' + sm.id + '">' +
+          '<img src="' + esc(sm.p) + '" alt="' + esc(sm.t) + '" loading="lazy">' +
+          '<span class="sim-title">' + esc(sm.t) + '</span>' +
+          '<span class="sim-sub">' + s.matchPct + '% · ★ ' + formatRatingShort(sm) + mTag + '</span>' +
         '</button>'
       );
     }).join('');
 
     var langName = LANG_NAMES[m.lang] || m.lang.toUpperCase();
     var statusInfo = tvStatusInfo(m);
-    var tvMetaHtml = '';
-    if (m.isTv) {
-      if (m.tvKind === 2) {
-        tvMetaHtml += '<span>· Miniseries' + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
-      } else if (m.seasons) {
-        tvMetaHtml += '<span>· ' + m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons') + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
-      }
-      if (m.rt) tvMetaHtml += '<span>· ' + m.rt + 'm/ep</span>';
-    } else if (m.rt) {
-      tvMetaHtml += '<span>· ' + formatRuntime(m.rt) + '</span>';
+    var topPills = '';
+    if (m.isBook) {
+      topPills = '<div class="spot-top-row"><span class="spot-format-pill book">Book</span><span class="spot-format-pill status-ended">' + (m.isNonFiction ? 'Non-Fiction' : 'Fiction') + '</span></div>';
+    } else if (m.isTv) {
+      topPills = '<div class="spot-top-row"><span class="spot-format-pill">' + (m.tvKind === 2 ? 'Miniseries' : 'TV Series') + '</span>' +
+        (statusInfo && m.tvKind !== 2 ? ('<span class="spot-format-pill ' + statusInfo.cls + '">' + esc(statusInfo.label) + '</span>') : '') + '</div>';
     }
+
+    var metaExtra = '';
+    if (m.isBook) {
+      if (m.pages) metaExtra += '<span>· ' + m.pages + ' pages</span>';
+      if (m.series) metaExtra += '<span class="meta-pill">' + esc(m.series) + '</span>';
+    } else if (m.isTv) {
+      if (m.tvKind === 2) {
+        metaExtra += '<span>· Miniseries' + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      } else if (m.seasons) {
+        metaExtra += '<span>· ' + m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons') + (m.episodes ? (' (' + m.episodes + ' eps)') : '') + '</span>';
+      }
+      if (m.rt) metaExtra += '<span>· ' + m.rt + 'm/ep</span>';
+    } else if (m.rt) {
+      metaExtra += '<span>· ' + formatRuntime(m.rt) + '</span>';
+    }
+
+    var ratingChip = m.isBook
+      ? ('<span class="imdb-chip">★ ' + m.ir.toFixed(2) + ' (' + formatVotes(m.iv) + ' ratings)</span>')
+      : ('<span class="imdb-chip">IMDb ' + m.ir.toFixed(1) + ' (' + formatVotes(m.iv) + ')</span>');
+
+    var extLinkHtml = m.isBook
+      ? ('<a class="btn btn-ghost" href="' + esc(externalBookUrl(m)) + '" target="_blank" rel="noopener">Goodreads ↗</a>')
+      : (m.tc ? ('<a class="btn btn-ghost" href="https://www.imdb.com/title/' + esc(m.tc) + '/" target="_blank" rel="noopener">IMDb ↗</a>') : '');
+
+    var dnaTitle = m.isBook ? 'Book Craft DNA' : (m.isTv ? 'Series Craft DNA' : 'Film Craft DNA');
+    var dirHeading = m.isBook ? 'Author (click to filter)' : (m.isTv ? 'Created / Directed By (click to filter)' : 'Directed By (click to filter)');
+    var dirRole = m.isBook ? 'Author' : (m.isTv ? 'Creator' : 'Director');
+    var stHeading = m.isBook ? 'Publisher' : (m.isTv ? 'Network / Studio' : 'Studios');
+    var stRole = m.isBook ? 'Publisher' : (m.isTv ? 'Network' : 'Studio');
 
     dmContent.innerHTML =
       '<div class="dm-hero">' +
@@ -869,20 +1146,15 @@
         '<div class="dm-grid">' +
           '<img class="dm-poster" src="' + esc(m.p) + '" alt="' + esc(m.t) + '">' +
           '<div class="spot-copy">' +
-            (m.isTv ? (
-              '<div class="spot-top-row">' +
-                '<span class="spot-format-pill">' + (m.tvKind === 2 ? 'Miniseries' : 'TV Series') + '</span>' +
-                (statusInfo && m.tvKind !== 2 ? ('<span class="spot-format-pill ' + statusInfo.cls + '">' + esc(statusInfo.label) + '</span>') : '') +
-              '</div>'
-            ) : '') +
+            topPills +
             '<h2 class="spot-title" id="dm-title">' + esc(m.t) + '</h2>' +
             (m.tl ? ('<p class="spot-tagline">“' + esc(m.tl) + '”</p>') : '') +
             '<div class="meta-strip">' +
               '<span>' + esc(formatYearSpan(m)) + '</span>' +
-              tvMetaHtml +
-              (m.mpaa !== 'NR' ? ('<span class="meta-pill">' + esc(m.mpaa) + '</span>') : '') +
+              metaExtra +
+              (!m.isBook && m.mpaa !== 'NR' ? ('<span class="meta-pill">' + esc(m.mpaa) + '</span>') : '') +
               '<span>· ' + esc(langName) + '</span>' +
-              '<span class="imdb-chip">IMDb ' + m.ir.toFixed(1) + ' (' + formatVotes(m.iv) + ')</span>' +
+              ratingChip +
               (m.mc ? ('<span class="meta-pill">Metacritic ' + m.mc + '</span>') : '') +
             '</div>' +
             '<div class="reason-row">' +
@@ -890,29 +1162,30 @@
             '</div>' +
             '<p class="spot-overview">' + esc(cleanOverview(m.ov)) + '</p>' +
             '<div class="spot-actions">' +
-              '<button type="button" class="btn btn-primary" data-open-rate="' + m.id + '">' + (seenRec ? ('Your Rating: ' + seenRec.r + '★ · Edit') : 'Mark Seen & Rate') + '</button>' +
-              '<button type="button" class="btn btn-subtle' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? '✓ On Watchlist' : '+ Want to See') + '</button>' +
-              '<button type="button" class="btn btn-subtle" data-add-seed="' + m.id + '">Find Similar Titles</button>' +
-              (m.tc ? ('<a class="btn btn-ghost" href="https://www.imdb.com/title/' + esc(m.tc) + '/" target="_blank" rel="noopener">IMDb ↗</a>') : '') +
+              '<button type="button" class="btn btn-primary" data-open-rate="' + m.id + '">' + (seenRec ? ('Your Rating: ' + seenRec.r + '★ · Edit') : (m.isBook ? 'Mark Read & Rate' : 'Mark Seen & Rate')) + '</button>' +
+              '<button type="button" class="btn btn-subtle' + (wl ? ' active-wl' : '') + '" data-toggle-wl="' + m.id + '">' + (wl ? '✓ On Saved List' : (m.isBook ? '+ Want to Read' : '+ Want to Watch')) + '</button>' +
+              '<button type="button" class="btn btn-subtle" data-add-seed="' + m.id + '">Find Similar</button>' +
+              extLinkHtml +
             '</div>' +
           '</div>' +
         '</div>' +
       '</div>' +
       '<div class="dm-body">' +
+        adaptHtml +
         '<div>' +
-          '<h3 class="fg-label" style="margin:0 0 10px;">' + (m.isTv ? 'Series Craft DNA' : 'Film Craft DNA') + '</h3>' +
+          '<h3 class="fg-label" style="margin:0 0 10px;">' + dnaTitle + '</h3>' +
           '<div class="breakdown-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">' + craftHtml + '</div>' +
         '</div>' +
         '<div class="credits-grid">' +
-          (m.d.length ? ('<div class="credit-block"><h4>' + (m.isTv ? 'Created / Directed By (click to filter)' : 'Directed By (click to filter)') + '</h4><div class="person-links">' + personButtons(m.d, 'person', m.isTv ? 'Creator' : 'Director') + '</div></div>') : '') +
+          (m.d.length ? ('<div class="credit-block"><h4>' + dirHeading + '</h4><div class="person-links">' + personButtons(m.d, 'person', dirRole) + '</div></div>') : '') +
           (m.c.length ? ('<div class="credit-block"><h4>Starring</h4><div class="person-links">' + personButtons(m.c.slice(0, 6), 'person', 'Actor') + '</div></div>') : '') +
           (m.cp.length ? ('<div class="credit-block"><h4>Music &amp; Score</h4><div class="person-links">' + personButtons(m.cp, 'person', 'Composer') + '</div></div>') : '') +
           (m.dp.length ? ('<div class="credit-block"><h4>Cinematography</h4><div class="person-links">' + personButtons(m.dp, 'person', 'Cinematographer') + '</div></div>') : '') +
           (m.w.length ? ('<div class="credit-block"><h4>Written By</h4><div class="person-links">' + personButtons(m.w.slice(0, 3), 'person', 'Writer') + '</div></div>') : '') +
-          (m.st.length ? ('<div class="credit-block"><h4>' + (m.isTv ? 'Network / Studio' : 'Studios') + '</h4><div class="person-links">' + personButtons(m.st, 'studio', m.isTv ? 'Network' : 'Studio') + '</div></div>') : '') +
+          (m.st.length ? ('<div class="credit-block"><h4>' + stHeading + '</h4><div class="person-links">' + personButtons(m.st, 'studio', stRole) + '</div></div>') : '') +
         '</div>' +
         '<div>' +
-          '<h3 class="fg-label" style="margin:0 0 12px;">6 Closest Matches To ' + esc(m.t) + '</h3>' +
+          '<h3 class="fg-label" style="margin:0 0 12px;">6 Closest Matches Across Movies, Shows &amp; Books</h3>' +
           '<div class="similar-strip">' + simHtml + '</div>' +
         '</div>' +
       '</div>';
@@ -931,11 +1204,21 @@
     rateDraft.likes = new Set(existing ? (existing.likes || []) : []);
     rateDraft.dislikes = new Set(existing ? (existing.dislikes || []) : []);
 
-    if (rmEyebrow) rmEyebrow.textContent = m.isTv ? (m.tvKind === 2 ? 'Log & Rate Miniseries' : 'Log & Rate TV Show') : 'Log & Rate Movie';
+    if (rmEyebrow) {
+      rmEyebrow.textContent = m.isBook
+        ? 'Log & Rate Book'
+        : (m.isTv ? (m.tvKind === 2 ? 'Log & Rate Miniseries' : 'Log & Rate Show') : 'Log & Rate Movie');
+    }
     rmPoster.src = m.p || '';
     rmPoster.alt = m.t;
     rmTitle.textContent = m.t;
-    if (m.isTv) {
+    if (m.isBook) {
+      var bParts = [formatYearSpan(m)];
+      if (m.directors[0]) bParts.push(m.directors[0]);
+      if (m.pages) bParts.push(m.pages + 'p');
+      bParts.push('★ ' + m.ir.toFixed(2));
+      rmMeta.textContent = bParts.join(' · ');
+    } else if (m.isTv) {
       var parts = [formatYearSpan(m)];
       if (m.seasons) parts.push(m.seasons + (m.seasons === 1 ? ' Season' : ' Seasons'));
       if (m.studios[0]) parts.push(m.studios[0]);
@@ -947,11 +1230,14 @@
     rmNote.value = existing ? (existing.note || '') : '';
     rmRemove.hidden = !existing;
 
-    renderRateModalControls();
+    renderRateModalControls(m.isBook);
     rateModal.hidden = false;
   }
 
-  function renderRateModalControls() {
+  function renderRateModalControls(isBook) {
+    if (typeof isBook !== 'boolean' && rateDraft.movieId >= 0 && catalog && catalog.byId[rateDraft.movieId]) {
+      isBook = catalog.byId[rateDraft.movieId].isBook;
+    }
     rmScoreReadout.textContent = rateDraft.rating.toFixed(1) + ' ★';
     var vals = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
     rmStars.innerHTML = vals.map(function (v) {
@@ -963,7 +1249,8 @@
       var prefix = '';
       if (rateDraft.likes.has(a.id)) { cls += ' inc'; prefix = '+ '; }
       else if (rateDraft.dislikes.has(a.id)) { cls += ' exc'; prefix = '− '; }
-      return '<button type="button" class="' + cls + '" data-rate-asp="' + esc(a.id) + '">' + prefix + esc(a.label) + '</button>';
+      var lbl = (isBook && BOOK_ASPECT_FULL[a.id]) ? BOOK_ASPECT_FULL[a.id] : a.label;
+      return '<button type="button" class="' + cls + '" data-rate-asp="' + esc(a.id) + '">' + prefix + esc(lbl) + '</button>';
     }).join('');
   }
 
@@ -973,7 +1260,7 @@
       omniDropdown.hidden = true;
       return;
     }
-    var res = engine.searchCatalog(catalog, q, { maxMovies: 7, maxEntities: 5 });
+    var res = engine.searchCatalog(catalog, q, { maxMovies: 8, maxEntities: 5 });
     if (!res.movies.length && !res.entities.length) {
       omniDropdown.innerHTML = '<div class="dd-section-label">No matches found for "' + esc(q) + '"</div>';
       omniDropdown.hidden = false;
@@ -981,17 +1268,17 @@
     }
     var html = '';
     if (res.movies.length) {
-      html += '<div class="dd-section-label">Movies &amp; TV Shows</div>';
+      html += '<div class="dd-section-label">Movies, Shows &amp; Books</div>';
       html += res.movies.map(function (m) {
-        var extra = m.isTv
-          ? (m.studios[0] || m.directors[0] || '')
-          : (m.directors[0] || '');
+        var extra = m.isBook
+          ? (m.directors[0] || '')
+          : (m.isTv ? (m.studios[0] || m.directors[0] || '') : (m.directors[0] || ''));
         return (
           '<div class="dd-item" data-open-detail="' + m.id + '">' +
             '<img class="dd-thumb" src="' + esc(m.p) + '" alt="">' +
             '<div class="dd-copy">' +
-              '<span class="dd-title">' + esc(m.t) + tvInlinePillHtml(m) + ' (' + esc(formatYearSpan(m)) + ')</span>' +
-              '<span class="dd-sub">★ ' + m.ir.toFixed(1) + ' · ' + esc(m.genres.slice(0, 2).join(', ')) + (extra ? (' · ' + esc(extra)) : '') + '</span>' +
+              '<span class="dd-title">' + esc(m.t) + inlineMediaPillHtml(m) + ' (' + esc(formatYearSpan(m)) + ')</span>' +
+              '<span class="dd-sub">★ ' + formatRatingShort(m) + ' · ' + esc(m.genres.slice(0, 2).join(', ')) + (extra ? (' · ' + esc(extra)) : '') + '</span>' +
             '</div>' +
             '<div class="dd-quick-actions">' +
               '<button type="button" class="dd-mini-btn" data-open-rate="' + m.id + '">Rate</button>' +
@@ -1002,7 +1289,7 @@
       }).join('');
     }
     if (res.entities.length) {
-      html += '<div class="dd-section-label">Directors, Creators, Actors &amp; Networks</div>';
+      html += '<div class="dd-section-label">Directors, Authors, Creators, Actors &amp; Networks</div>';
       html += res.entities.map(function (e) {
         return (
           '<button type="button" class="dd-item" data-pick-entity-type="' + esc(e.type) + '" data-pick-entity-id="' + e.id + '" data-pick-entity-role="' + esc(e.role) + '">' +
@@ -1028,13 +1315,15 @@
       return;
     }
     menuEl.innerHTML = res.movies.map(function (m) {
-      var extra = m.isTv ? (m.studios[0] || m.directors[0] || m.genres[0] || '') : (m.directors[0] || m.genres[0] || '');
+      var extra = m.isBook
+        ? (m.directors[0] || m.genres[0] || '')
+        : (m.isTv ? (m.studios[0] || m.directors[0] || m.genres[0] || '') : (m.directors[0] || m.genres[0] || ''));
       return (
         '<button type="button" class="dd-item" data-' + actionAttr + '="' + m.id + '">' +
           '<img class="dd-thumb" src="' + esc(m.p) + '" alt="">' +
           '<div class="dd-copy">' +
-            '<span class="dd-title">' + esc(m.t) + tvInlinePillHtml(m) + ' (' + esc(formatYearSpan(m)) + ')</span>' +
-            '<span class="dd-sub">★ ' + m.ir.toFixed(1) + ' · ' + esc(extra) + '</span>' +
+            '<span class="dd-title">' + esc(m.t) + inlineMediaPillHtml(m) + ' (' + esc(formatYearSpan(m)) + ')</span>' +
+            '<span class="dd-sub">★ ' + formatRatingShort(m) + ' · ' + esc(extra) + '</span>' +
           '</div>' +
         '</button>'
       );
@@ -1046,7 +1335,7 @@
     if (!q.trim()) { peopleMenu.hidden = true; return; }
     var res = engine.searchCatalog(catalog, q, { maxMovies: 0, maxEntities: 8 });
     if (!res.entities.length) {
-      peopleMenu.innerHTML = '<div class="dd-section-label">No matching person, studio, or network</div>';
+      peopleMenu.innerHTML = '<div class="dd-section-label">No matching person, author, studio, network, or publisher</div>';
       peopleMenu.hidden = false;
       return;
     }
@@ -1066,7 +1355,6 @@
 
   /* ---------- Event Delegation & Controls ---------- */
   document.addEventListener('click', function (e) {
-    /* Close open search menus when clicking outside */
     if (!omniDropdown.hidden && !document.getElementById('omni-search-wrap').contains(e.target)) {
       omniDropdown.hidden = true;
     }
@@ -1080,7 +1368,7 @@
       var cid = Number(calStar.dataset.calRate);
       var st = Number(calStar.dataset.stars);
       store.setSeen(cid, st, [], [], '');
-      showToast('Rated "' + catalog.byId[cid].t + '" ' + st + '★ — recommendations updated');
+      showToast('Rated "' + catalog.byId[cid].t + '" ' + st + '★ — updated Movies, Shows & Books');
       return;
     }
 
@@ -1126,7 +1414,7 @@
       return;
     }
 
-    /* Pick Person or Studio entity (from search, detail modal, or typeahead) */
+    /* Pick Person, Author, Studio, Network or Publisher */
     var entBtn = e.target.closest('[data-pick-entity-id]');
     if (entBtn) {
       e.stopPropagation();
@@ -1158,18 +1446,18 @@
       return;
     }
 
-    /* Toggle Watchlist */
+    /* Toggle Saved List */
     var wlBtn = e.target.closest('[data-toggle-wl]');
     if (wlBtn) {
       e.stopPropagation();
       var wid = Number(wlBtn.dataset.toggleWl);
       var added = store.toggleWatchlist(wid);
-      showToast(added ? ('Added "' + catalog.byId[wid].t + '" to Watchlist') : 'Removed from Watchlist');
+      showToast(added ? ('Saved "' + catalog.byId[wid].t + '" to your list') : 'Removed from Saved List');
       if (!detailModal.hidden) openDetailModal(wid);
       return;
     }
 
-    /* Dismiss ("Not Interested") */
+    /* Dismiss */
     var disBtn = e.target.closest('[data-dismiss]');
     if (disBtn) {
       e.stopPropagation();
@@ -1183,7 +1471,7 @@
     var rmSeen = e.target.closest('[data-rm-seen]');
     if (rmSeen) {
       store.removeSeen(Number(rmSeen.dataset.rmSeen));
-      showToast('Removed from watched list');
+      showToast('Removed rating');
       return;
     }
 
@@ -1205,18 +1493,18 @@
     e.preventDefault();
     setView('discover');
   });
+  if (crossMediaPulse) {
+    crossMediaPulse.addEventListener('click', function () {
+      setView('profile');
+    });
+  }
 
-  /* Format switcher (both rail and results bar) */
-  function setFormatFilter(fmt) {
-    if (!fmt || filters.format === fmt) return;
-    filters.format = fmt;
-    if (fmt !== 'tv') {
-      filters.seasons = 'any';
-      filters.finishedOnly = false;
-    }
-    recLimit = 37;
-    syncFilterUi();
-    renderDiscover();
+  /* 3-Section Switchers (top Medium Deck + rail + quick results bar) */
+  if (mediumTabs) {
+    mediumTabs.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-fmt]');
+      if (b) setFormatFilter(b.dataset.fmt);
+    });
   }
   formatSeg.addEventListener('click', function (e) {
     var b = e.target.closest('[data-fmt]');
@@ -1228,6 +1516,8 @@
       if (b) setFormatFilter(b.dataset.fmt);
     });
   }
+
+  /* TV & Book sub-filters */
   seasonsSeg.addEventListener('click', function (e) {
     var b = e.target.closest('[data-sn]');
     if (!b) return;
@@ -1237,6 +1527,20 @@
   });
   toggleFinishedOnly.addEventListener('change', function () {
     filters.finishedOnly = toggleFinishedOnly.checked;
+    syncFilterUi();
+    renderDiscover();
+  });
+  bookSeriesSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-bs]');
+    if (!b) return;
+    filters.bookSeries = b.dataset.bs;
+    syncFilterUi();
+    renderDiscover();
+  });
+  bookCatSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-bc]');
+    if (!b) return;
+    filters.bookCategory = b.dataset.bc;
     syncFilterUi();
     renderDiscover();
   });
@@ -1321,8 +1625,8 @@
   });
 
   function onYearInput() {
-    var lo = Math.max(1920, Math.min(2026, Number(yearMinIn.value) || 1920));
-    var hi = Math.max(1920, Math.min(2026, Number(yearMaxIn.value) || 2026));
+    var lo = Math.max(1800, Math.min(2026, Number(yearMinIn.value) || 1920));
+    var hi = Math.max(1800, Math.min(2026, Number(yearMaxIn.value) || 2026));
     if (lo > hi) { var tmp = lo; lo = hi; hi = tmp; }
     filters.yearMin = lo;
     filters.yearMax = hi;
@@ -1352,8 +1656,15 @@
     renderDiscover();
   });
 
+  toggleCrossMedia.addEventListener('change', function () {
+    filters.crossMedia = toggleCrossMedia.checked;
+    syncFilterUi();
+    renderDiscover();
+  });
+
   toggleWlOnly.addEventListener('change', function () {
     filters.watchlistOnly = toggleWlOnly.checked;
+    if (filters.watchlistOnly) filters.format = 'all';
     syncFilterUi();
     renderDiscover();
   });
@@ -1365,7 +1676,7 @@
   });
 
   function resetAllFilters() {
-    filters = createDefaultFilters();
+    filters = createDefaultFilters(filters.format);
     recLimit = 37;
     syncFilterUi();
     renderDiscover();
@@ -1394,12 +1705,13 @@
     openDetailModal(pick.movie.id);
   });
 
-  /* Watchlist rank button */
+  /* Saved List rank button */
   btnRankWatchlist.addEventListener('click', function () {
     filters.watchlistOnly = true;
+    filters.format = 'all';
     syncFilterUi();
     setView('discover');
-    showToast('Ranking your Watchlist for tonight');
+    showToast('Ranking your Saved List across Movies, Shows & Books');
   });
 
   /* Profile actions */
@@ -1408,9 +1720,9 @@
     var blob = new Blob([store.exportJson()], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'movie-taste-profile.json';
+    a.download = 'movie-shows-books-profile.json';
     a.click();
-    showToast('Exported your Taste DNA profile');
+    showToast('Exported your Cross-Media Taste DNA profile');
   });
   inputImportProfile.addEventListener('change', function () {
     var file = inputImportProfile.files && inputImportProfile.files[0];
@@ -1419,7 +1731,7 @@
     fr.onload = function () {
       try {
         store.importJson(fr.result);
-        showToast('Imported your movie & TV profile!');
+        showToast('Imported your Taste DNA profile!');
       } catch (err) {
         showToast('Could not read profile JSON');
       }
@@ -1453,7 +1765,6 @@
     renderRateModalControls();
   });
 
-  /* Tri-state aspect picker inside Rate modal: neutral -> liked -> disliked -> neutral */
   rmAspects.addEventListener('click', function (e) {
     var b = e.target.closest('[data-rate-asp]');
     if (!b) return;
@@ -1481,14 +1792,14 @@
     );
     rateModal.hidden = true;
     if (!detailModal.hidden) openDetailModal(rateDraft.movieId);
-    showToast('Saved "' + m.t + '" (' + rateDraft.rating.toFixed(1) + '★) — recommendations updated');
+    showToast('Saved "' + m.t + '" (' + rateDraft.rating.toFixed(1) + '★) — updated Movies, Shows & Books');
   });
 
   rmRemove.addEventListener('click', function () {
     if (rateDraft.movieId < 0) return;
     store.removeSeen(rateDraft.movieId);
     rateModal.hidden = true;
-    showToast('Removed from watched list');
+    showToast('Removed rating');
   });
 
   /* Global keyboard shortcuts */
@@ -1518,15 +1829,19 @@
   /* ---------- Bootstrap Catalog ---------- */
   async function boot() {
     try {
-      bootLoaderText.textContent = 'Loading movies & TV shows archive…';
-      var res = await fetch('data/movies.json?v=2');
+      bootLoaderText.textContent = 'Loading movies, shows & books archive…';
+      var res = await fetch('data/movies.json?v=3');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       var raw = await res.json();
 
-      bootLoaderText.textContent = 'Indexing directors, creators, actors, networks & keywords…';
+      bootLoaderText.textContent = 'Indexing directors, creators, authors, networks & adaptation links…';
       catalog = engine.hydrateCatalog(raw);
       store.bindCatalog(catalog);
-      catalogMeta.textContent = catalog.movieCount.toLocaleString() + ' movies · ' + catalog.showCount.toLocaleString() + ' shows';
+
+      catalogMeta.textContent = catalog.movieCount.toLocaleString() + ' movies · ' + catalog.showCount.toLocaleString() + ' shows · ' + catalog.bookCount.toLocaleString() + ' books';
+      if (secCountMovie) secCountMovie.textContent = catalog.movieCount.toLocaleString();
+      if (secCountTv) secCountTv.textContent = catalog.showCount.toLocaleString();
+      if (secCountBook) secCountBook.textContent = catalog.bookCount.toLocaleString();
 
       buildFilterControls();
       syncCounts();
@@ -1540,14 +1855,17 @@
         getCatalogCount: function () { return catalog ? catalog.count : 0; },
         getMovieCount: function () { return catalog ? catalog.movieCount : 0; },
         getShowCount: function () { return catalog ? catalog.showCount : 0; },
+        getBookCount: function () { return catalog ? catalog.bookCount : 0; },
         getLastOutput: function () { return lastRecOutput; },
         getFilters: function () { return filters; },
         getStore: function () { return store; },
-        findMovieId: function (title, isTv) {
+        setFormat: setFormatFilter,
+        findMovieId: function (title, mediaOrIsTv) {
           var q = title.toLowerCase();
           var m = catalog.movies.find(function (x) {
             if (x.t.toLowerCase() !== q) return false;
-            if (typeof isTv === 'boolean' && x.isTv !== isTv) return false;
+            if (typeof mediaOrIsTv === 'string') return x.media === mediaOrIsTv;
+            if (typeof mediaOrIsTv === 'boolean') return x.isTv === mediaOrIsTv;
             return true;
           });
           return m ? m.id : -1;
@@ -1557,7 +1875,7 @@
         openRate: openRateModal
       };
     } catch (err) {
-      bootLoaderText.textContent = 'Could not load movies & TV archive: ' + (err.message || err);
+      bootLoaderText.textContent = 'Could not load movies, shows & books archive: ' + (err.message || err);
     }
   }
 

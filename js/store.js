@@ -47,9 +47,8 @@ window.MOVIE = window.MOVIE || {};
     function resolveTcToId(key) {
       if (!boundCatalog) return null;
       var s = String(key || '');
-      if (s.indexOf('tt') === 0) {
-        var m = boundCatalog.byTc.get(s);
-        return m ? m.id : null;
+      if (boundCatalog.byTc.has(s)) {
+        return boundCatalog.byTc.get(s).id;
       }
       var num = Number(s);
       return (!isNaN(num) && boundCatalog.byId[num]) ? num : null;

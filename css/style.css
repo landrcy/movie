@@ -553,6 +553,121 @@ button {
   display: none;
 }
 
+/* ---------- 3-Section Medium Deck (Movies · Shows · Books) ---------- */
+.medium-deck {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.medium-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.medium-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+  white-space: nowrap;
+}
+
+.medium-tab:hover {
+  color: var(--ink);
+  border-color: rgba(245, 239, 230, 0.34);
+  background: var(--bg-card-hover);
+}
+
+.medium-tab.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #14110c;
+  font-weight: 700;
+  box-shadow: 0 6px 22px rgba(224, 159, 62, 0.22);
+}
+
+.medium-tab.all-pill {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  background: rgba(245, 239, 230, 0.04);
+}
+
+.medium-tab.all-pill.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #14110c;
+  box-shadow: none;
+}
+
+.m-ico {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.m-cnt {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 239, 230, 0.09);
+  color: var(--ink-muted);
+}
+
+.medium-tab.active .m-cnt {
+  background: rgba(20, 17, 12, 0.16);
+  color: #14110c;
+}
+
+.cross-pulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(98, 179, 130, 0.28);
+  background: rgba(98, 179, 130, 0.09);
+  color: #c8e7d3;
+  font-size: 0.75rem;
+  font-weight: 500;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+  text-align: left;
+}
+
+.cross-pulse:hover {
+  border-color: rgba(98, 179, 130, 0.55);
+  background: rgba(98, 179, 130, 0.15);
+  color: #e6f6ec;
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sage);
+  box-shadow: 0 0 8px rgba(98, 179, 130, 0.75);
+  flex-shrink: 0;
+}
+
 .discover-layout {
   display: grid;
   grid-template-columns: 332px minmax(0, 1fr);
@@ -1377,6 +1492,12 @@ button {
   border-color: rgba(98, 179, 130, 0.45);
 }
 
+.card-badge-tv.book {
+  color: #f3c4a2;
+  border-color: rgba(217, 134, 89, 0.52);
+  background: rgba(24, 16, 12, 0.90);
+}
+
 .cal-tv-tag {
   position: absolute;
   bottom: 5px;
@@ -1390,6 +1511,11 @@ button {
   background: rgba(16, 14, 11, 0.88);
   color: #f4d39d;
   border: 1px solid rgba(224, 159, 62, 0.42);
+}
+
+.cal-tv-tag.book {
+  color: #f3c4a2;
+  border-color: rgba(217, 134, 89, 0.52);
 }
 
 .dd-tv-pill {
@@ -1407,6 +1533,12 @@ button {
   color: #f4d39d;
 }
 
+.dd-tv-pill.book {
+  background: rgba(217, 134, 89, 0.16);
+  border-color: rgba(217, 134, 89, 0.46);
+  color: #f3c4a2;
+}
+
 .spot-format-pill {
   font-family: var(--font-mono);
   font-size: 0.68rem;
@@ -1420,6 +1552,12 @@ button {
   color: #f4d39d;
 }
 
+.spot-format-pill.book {
+  background: rgba(217, 134, 89, 0.16);
+  border-color: rgba(217, 134, 89, 0.46);
+  color: #f3c4a2;
+}
+
 .spot-format-pill.status-running {
   background: var(--sage-soft);
   border-color: rgba(98, 179, 130, 0.36);
@@ -1430,6 +1568,76 @@ button {
   background: rgba(245, 239, 230, 0.07);
   border-color: var(--line-strong);
   color: var(--ink-soft);
+}
+
+.reason-chip.kind-cross {
+  background: var(--sage-soft);
+  border-color: rgba(98, 179, 130, 0.42);
+  color: #cdebd7;
+}
+
+/* Cross-Media Adaptations Strip inside Detail Modal */
+.adapt-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.adapt-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(98, 179, 130, 0.28);
+  background: rgba(98, 179, 130, 0.07);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.14s ease;
+}
+
+.adapt-card:hover {
+  border-color: rgba(98, 179, 130, 0.6);
+  background: rgba(98, 179, 130, 0.13);
+  transform: translateY(-1px);
+}
+
+.adapt-card img {
+  width: 42px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+}
+
+.adapt-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.adapt-rel {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--sage);
+}
+
+.adapt-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adapt-meta {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
 }
 
 .card-body {
@@ -2111,6 +2319,37 @@ button {
 @media (max-width: 720px) {
   .app-shell {
     padding: 14px 14px 56px;
+  }
+  .medium-deck {
+    gap: 10px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+  }
+  .medium-tabs {
+    width: 100%;
+    gap: 6px;
+  }
+  .medium-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    height: 36px;
+    padding: 0 9px;
+    font-size: 0.78rem;
+    gap: 5px;
+  }
+  .medium-tab .m-cnt {
+    display: none;
+  }
+  .medium-tab.all-pill {
+    flex: 0 0 auto;
+    height: 36px;
+    padding: 0 10px;
+    font-size: 0.73rem;
+  }
+  .cross-pulse {
+    width: 100%;
+    font-size: 0.71rem;
+    padding: 6px 11px;
   }
   .brand-sep,
   .brand-meta,
