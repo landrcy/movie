@@ -1699,6 +1699,12 @@ button {
   background: rgba(24, 16, 12, 0.90);
 }
 
+.card-badge-tv.game {
+  color: #9fd3e0;
+  border-color: rgba(122, 189, 206, 0.50);
+  background: rgba(13, 22, 26, 0.90);
+}
+
 .cal-tv-tag {
   position: absolute;
   bottom: 5px;
@@ -1717,6 +1723,11 @@ button {
 .cal-tv-tag.book {
   color: #f3c4a2;
   border-color: rgba(217, 134, 89, 0.52);
+}
+
+.cal-tv-tag.game {
+  color: #9fd3e0;
+  border-color: rgba(122, 189, 206, 0.50);
 }
 
 .dd-tv-pill {
@@ -1740,6 +1751,12 @@ button {
   color: #f3c4a2;
 }
 
+.dd-tv-pill.game {
+  background: rgba(122, 189, 206, 0.15);
+  border-color: rgba(122, 189, 206, 0.44);
+  color: #9fd3e0;
+}
+
 .spot-format-pill {
   font-family: var(--font-mono);
   font-size: 0.68rem;
@@ -1759,6 +1776,12 @@ button {
   color: #f3c4a2;
 }
 
+.spot-format-pill.game {
+  background: rgba(122, 189, 206, 0.15);
+  border-color: rgba(122, 189, 206, 0.44);
+  color: #9fd3e0;
+}
+
 .spot-format-pill.status-running {
   background: var(--sage-soft);
   border-color: rgba(98, 179, 130, 0.36);
@@ -1771,10 +1794,236 @@ button {
   color: var(--ink-soft);
 }
 
-.reason-chip.kind-cross {
+.reason-chip.kind-cross,
+.reason-chip.kind-stream {
   background: var(--sage-soft);
   border-color: rgba(98, 179, 130, 0.42);
   color: #cdebd7;
+}
+
+/* ---------- Streaming Availability (Priority: FREE > INCLUDED > RENT/BUY) ---------- */
+.chip.free-chip {
+  border-color: rgba(98, 179, 130, 0.36);
+  color: #a9dec0;
+}
+
+.chip.free-chip.inc {
+  background: var(--sage-soft);
+  border-color: rgba(98, 179, 130, 0.62);
+  color: #c8f0d8;
+}
+
+/* Compact Card Watch Row */
+.card-watch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.cw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cw-pill.free {
+  background: rgba(98, 179, 130, 0.17);
+  border: 1px solid rgba(98, 179, 130, 0.44);
+  color: #9fe0b8;
+}
+
+.cw-pill.sub {
+  background: rgba(224, 159, 62, 0.13);
+  border: 1px solid rgba(224, 159, 62, 0.34);
+  color: #f1cf95;
+}
+
+.cw-pill.buy {
+  background: rgba(245, 239, 230, 0.04);
+  border: 1px solid var(--line);
+  color: var(--ink-muted);
+}
+
+.cw-pill.plat {
+  background: rgba(122, 189, 206, 0.10);
+  border: 1px solid rgba(122, 189, 206, 0.28);
+  color: #9fd3e0;
+}
+
+/* Spotlight Where-to-Watch Bar */
+.spot-watch-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: rgba(15, 14, 12, 0.56);
+  border: 1px solid var(--line);
+}
+
+.sw-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sw-row.buy-row {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.sw-tier {
+  font-family: var(--font-mono);
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.sw-tier.free {
+  background: rgba(98, 179, 130, 0.22);
+  color: #a5e6be;
+}
+
+.sw-tier.sub {
+  background: rgba(224, 159, 62, 0.18);
+  color: var(--gold);
+}
+
+.sw-tier.buy {
+  background: rgba(245, 239, 230, 0.07);
+  color: var(--ink-muted);
+}
+
+.sw-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.sw-link:hover {
+  transform: translateY(-1px);
+}
+
+.sw-link.free {
+  background: rgba(98, 179, 130, 0.14);
+  border: 1px solid rgba(98, 179, 130, 0.42);
+  color: #c2f0d4;
+}
+
+.sw-link.free:hover {
+  background: rgba(98, 179, 130, 0.28);
+  border-color: rgba(98, 179, 130, 0.72);
+  color: #ebfaf1;
+}
+
+.sw-link.sub {
+  background: rgba(245, 239, 230, 0.08);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+
+.sw-link.sub:hover {
+  background: var(--gold-soft);
+  border-color: var(--gold-line);
+  color: var(--gold);
+}
+
+.sw-link.buy {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  padding: 2px 8px;
+}
+
+.sw-link.buy:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.sw-price {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+/* Detail Modal Full Where-to-Watch Panel */
+.watch-panel {
+  background: rgba(245, 239, 230, 0.03);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wp-jw-link {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--gold);
+  text-decoration: none;
+}
+
+.wp-jw-link:hover {
+  text-decoration: underline;
+}
+
+.wp-tier-row {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.wp-tier-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wp-tier-lbl.free { color: #9fe0b8; }
+.wp-tier-lbl.sub  { color: var(--gold); }
+.wp-tier-lbl.buy  { color: var(--ink-muted); }
+
+.wp-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Cross-Media Adaptations Strip inside Detail Modal */
@@ -2528,24 +2777,36 @@ button {
   }
   .medium-tabs {
     width: 100%;
-    gap: 6px;
+    gap: 5px;
   }
   .medium-tab {
     flex: 1 1 auto;
     justify-content: center;
-    height: 36px;
-    padding: 0 9px;
-    font-size: 0.78rem;
-    gap: 5px;
+    height: 34px;
+    padding: 0 7px;
+    font-size: 0.74rem;
+    gap: 4px;
+  }
+  .medium-tab .m-ico {
+    width: 14px;
+    height: 14px;
   }
   .medium-tab .m-cnt {
     display: none;
   }
   .medium-tab.all-pill {
     flex: 0 0 auto;
-    height: 36px;
-    padding: 0 10px;
-    font-size: 0.73rem;
+    height: 34px;
+    padding: 0 9px;
+    font-size: 0.7rem;
+  }
+  .wp-tier-row {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  .dna-big-stats {
+    gap: 16px;
+    flex-wrap: wrap;
   }
   .cross-pulse {
     width: 100%;

@@ -1,14 +1,14 @@
-/* MOVIE — Multi-Signal Hybrid Cinema Recommendation Engine
+/* RECOMMEND — Multi-Signal Hybrid 4-Media Recommendation Engine (Movies · Shows · Books · Games)
    Combines:
    1. TF-IDF Semantic Keyword + Synopsis Vector Cosine Similarity
    2. 12-Dimension Craft & Aspect DNA Matching (steered directly by "What you liked" tags!)
-   3. Creative Collaboration Graph (Directors, Writers, Composers, Cinematographers, Actors, Studios)
-   4. Pairwise Nearest-Loved-Film & Active-Seed Similarity
-   5. Curated Mood/Vibe Alignment + Genre Include/Exclude Logic
+   3. Creative Collaboration Graph (Directors, Authors, Game Developers/Creators, Cast, Networks, Studios, Publishers)
+   4. Pairwise Nearest-Loved-Title & Active-Seed Similarity across all 4 sections
+   5. Curated Mood/Vibe Alignment + Genre Include/Exclude + US Streaming Service Filtering (Free / Included)
    6. Bayesian Rating Quality + Continuous Crowd-Pleaser <-> Hidden Gem Discovery Dial
-   7. Watchlist Intent Signal & Watchlist-Only Night-Pick Mode
-   8. MMR Diversity Re-ranking + Truthful Per-Film Match Explanations
-   Runs 100% locally in-browser in ~8–18ms across ~4,500+ films. */
+   7. Saved List Intent Signal & Night-Pick Mode
+   8. MMR Diversity Re-ranking + Truthful Per-Title Match Explanations
+   Runs 100% locally in-browser in ~12–22ms across 14,500+ titles. */
 window.MOVIE = window.MOVIE || {};
 
 (function () {
@@ -29,6 +29,20 @@ window.MOVIE = window.MOVIE || {};
     vibe: 'Atmosphere',
     dialogue: 'Dialogue'
   };
+
+  /* Platform & Play Mode bitmasks matching tools/add_games_and_streaming.py */
+  var PF_BITS = [
+    { bit: 1,  key: 'pc',     label: 'PC',          short: 'PC' },
+    { bit: 2,  key: 'ps',     label: 'PlayStation', short: 'PS' },
+    { bit: 4,  key: 'xbox',   label: 'Xbox',        short: 'Xbox' },
+    { bit: 8,  key: 'switch', label: 'Switch',      short: 'Switch' },
+    { bit: 16, key: 'mobile', label: 'Mobile',      short: 'Mobile' }
+  ];
+  var GM_BITS = [
+    { bit: 1, key: 'solo', label: 'Solo' },
+    { bit: 2, key: 'coop', label: 'Co-op' },
+    { bit: 4, key: 'mp',   label: 'Multiplayer' }
+  ];
 
   /* Which 12-dim aspects map to each curated mood pill */
   var MOOD_ASPECT_BOOST = {
@@ -70,8 +84,32 @@ window.MOVIE = window.MOVIE || {};
     return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
   }
 
+  function decodePlatforms(mask) {
+    var out = [];
+    for (var i = 0; i < PF_BITS.length; i++) {
+      if (mask & PF_BITS[i].bit) out.push(PF_BITS[i].label);
+    }
+    return out;
+  }
+
+  function decodePlatformsShort(mask) {
+    var out = [];
+    for (var i = 0; i < PF_BITS.length; i++) {
+      if (mask & PF_BITS[i].bit) out.push(PF_BITS[i].short);
+    }
+    return out;
+  }
+
+  function decodePlayModes(mask) {
+    var out = [];
+    for (var i = 0; i < GM_BITS.length; i++) {
+      if (mask & GM_BITS[i].bit) out.push(GM_BITS[i].label);
+    }
+    return out;
+  }
+
   /**
-   * Unpacks compact string-interned data/movies.json into fast indexed runtime catalog.
+   * Unpacks compact string-interned data/movies.json (v4) into fast indexed runtime catalog.
    */
   function hydrateCatalog(raw) {
     var dict = raw.dict;
@@ -81,6 +119,7 @@ window.MOVIE = window.MOVIE || {};
     var keywords = dict.keywords || [];
     var moods = dict.moods || [];
     var kwIdf = dict.kwIdf || [];
+    var providers = dict.providers || [];
 
     var n = raw.movies.length;
     var movies = new Array(n);
@@ -89,6 +128,7 @@ window.MOVIE = window.MOVIE || {};
     var movieCount = 0;
     var showCount = 0;
     var bookCount = 0;
+    var gameCount = 0;
 
     var TV_NETWORKS = new Set([
       'HBO', 'Netflix', 'Apple TV+', 'FX', 'AMC', 'Prime Video', 'Hulu', 'BBC',
@@ -100,23 +140,27 @@ window.MOVIE = window.MOVIE || {};
 
     /* Track person & studio prominence for fast smart autocomplete */
     var personScore = new Float32Array(people.length);
-    var personRole = new Uint8Array(people.length); /* 1=dir/creator, 2=actor, 3=composer, 4=writer, 5=cinematographer, 6=author */
+    var personRole = new Uint8Array(people.length); /* 1=dir/creator, 2=actor, 3=composer, 4=writer, 5=cinematographer, 6=author, 7=developer */
     var personHasBook = new Uint8Array(people.length);
     var personHasScreen = new Uint8Array(people.length);
+    var personHasGame = new Uint8Array(people.length);
     var personCount = new Int32Array(people.length);
     var studioCount = new Int32Array(studios.length);
     var studioScore = new Float32Array(studios.length);
     var studioHasBook = new Uint8Array(studios.length);
     var studioHasScreen = new Uint8Array(studios.length);
+    var studioHasGame = new Uint8Array(studios.length);
 
     for (var i = 0; i < n; i++) {
       var r = raw.movies[i];
-      var mt = r.mt || (r.tv ? r.tv : 0); /* 0=movie, 1=tv series, 2=miniseries, 3=book */
+      var mt = r.mt || (r.tv ? r.tv : 0); /* 0=movie, 1=tv series, 2=miniseries, 3=book, 4=game */
       var isTv = (mt === 1 || mt === 2);
       var isBook = (mt === 3);
+      var isGame = (mt === 4);
       var isMovie = (mt === 0);
-      var media = isBook ? 'book' : (isTv ? 'tv' : 'movie');
-      if (isBook) bookCount++;
+      var media = isGame ? 'game' : (isBook ? 'book' : (isTv ? 'tv' : 'movie'));
+      if (isGame) gameCount++;
+      else if (isBook) bookCount++;
       else if (isTv) showCount++;
       else movieCount++;
 
@@ -126,7 +170,6 @@ window.MOVIE = window.MOVIE || {};
       for (var k = 0; k < kw.length; k++) {
         var kid = kw[k];
         var w = kwIdf[kid] || 1.5;
-        /* Slightly higher weight for earlier (more specific) keywords */
         var w2 = w * (k < 6 ? 1.15 : 0.92);
         kwMap.set(kid, w2);
         kwNormSq += w2 * w2;
@@ -151,7 +194,7 @@ window.MOVIE = window.MOVIE || {};
       var moodNames = (r.md || []).map(function (id) { return moods[id]; });
 
       var rawIr = r.ir || 0;
-      /* Map 5-star book ratings onto comparable 10-point IMDb percentile scale for unified math */
+      /* Map 5-star book ratings onto comparable 10-point scale; Movies, Shows & Games are already 10-point! */
       var ir10 = isBook
         ? Math.max(4.0, Math.min(9.5, (rawIr - 3.0) * 3.0 + 4.6))
         : rawIr;
@@ -162,7 +205,10 @@ window.MOVIE = window.MOVIE || {};
         var dp = dIds[di];
         personCount[dp]++;
         personScore[dp] += popWeight * 1.8;
-        if (isBook) {
+        if (isGame) {
+          personHasGame[dp] = 1;
+          if (!personRole[dp]) personRole[dp] = 7;
+        } else if (isBook) {
           personHasBook[dp] = 1;
           if (!personRole[dp]) personRole[dp] = 6;
         } else {
@@ -207,10 +253,39 @@ window.MOVIE = window.MOVIE || {};
         var sid = stIds[si];
         studioCount[sid]++;
         studioScore[sid] += popWeight;
-        if (isBook) studioHasBook[sid] = 1;
+        if (isGame) studioHasGame[sid] = 1;
+        else if (isBook) studioHasBook[sid] = 1;
         else studioHasScreen[sid] = 1;
       }
 
+      /* Unpack tiered US streaming availability (`wv`: [freeIds, subIds, buyIds, priceStr]) */
+      var wv = r.wv || null;
+      var streamFree = [];
+      var streamSub = [];
+      var streamBuy = [];
+      var streamPrice = '';
+      var streamFreeSubSet = null;
+      if (wv && Array.isArray(wv)) {
+        var fArr = wv[0] || [];
+        var sArr = wv[1] || [];
+        var bArr = wv[2] || [];
+        streamPrice = wv[3] || '';
+        for (var fi = 0; fi < fArr.length; fi++) {
+          if (providers[fArr[fi]]) streamFree.push(providers[fArr[fi]]);
+        }
+        for (var si3 = 0; si3 < sArr.length; si3++) {
+          if (providers[sArr[si3]]) streamSub.push(providers[sArr[si3]]);
+        }
+        for (var bi = 0; bi < bArr.length; bi++) {
+          if (providers[bArr[bi]]) streamBuy.push(providers[bArr[bi]]);
+        }
+        if (streamFree.length || streamSub.length) {
+          streamFreeSubSet = new Set(streamFree.concat(streamSub));
+        }
+      }
+
+      var pfMask = r.pf || 0;
+      var gmMask = r.gm || 0;
       var relIds = r.rel || [];
       var m = {
         id: i,
@@ -220,6 +295,7 @@ window.MOVIE = window.MOVIE || {};
         isMovie: isMovie,
         isTv: isTv,
         isBook: isBook,
+        isGame: isGame,
         tvKind: isTv ? mt : 0,
         seasons: r.sn || 0,
         episodes: r.ep || 0,
@@ -228,6 +304,21 @@ window.MOVIE = window.MOVIE || {};
         pages: r.pg || 0,
         series: r.sr || '',
         isNonFiction: !!r.nf,
+        pfMask: pfMask,
+        platforms: isGame ? decodePlatforms(pfMask) : [],
+        platformsShort: isGame ? decodePlatformsShort(pfMask) : [],
+        gmMask: gmMask,
+        playModes: isGame ? decodePlayModes(gmMask) : [],
+        steamPct: r.sp || 0,
+        streamFree: streamFree,
+        streamSub: streamSub,
+        streamBuy: streamBuy,
+        streamPrice: streamPrice,
+        streamFreeSubSet: streamFreeSubSet,
+        hasFreeStream: streamFree.length > 0,
+        hasSubStream: streamSub.length > 0,
+        hasBuyStream: streamBuy.length > 0,
+        jw: r.jw || '',
         rel: relIds,
         relSet: new Set(relIds),
         t: r.t,
@@ -277,13 +368,15 @@ window.MOVIE = window.MOVIE || {};
       if (m.tc) byTc.set(m.tc, m);
     }
 
-    var ROLE_NAMES = ['', 'Director / Creator', 'Actor', 'Composer', 'Writer', 'Cinematographer', 'Author'];
+    var ROLE_NAMES = ['', 'Director / Creator', 'Actor', 'Composer', 'Writer', 'Cinematographer', 'Author', 'Developer'];
     var peopleIndex = [];
     for (var pi = 0; pi < people.length; pi++) {
       if (personCount[pi] > 0) {
         var rLbl = ROLE_NAMES[personRole[pi]] || 'Crew';
-        if (personHasBook[pi] && personHasScreen[pi]) rLbl = 'Author & Writer';
-        else if (personHasBook[pi] && !personHasScreen[pi]) rLbl = 'Author';
+        if (personHasGame[pi] && (personHasBook[pi] || personHasScreen[pi])) rLbl = 'Cross-Media Creator';
+        else if (personHasGame[pi]) rLbl = 'Developer';
+        else if (personHasBook[pi] && personHasScreen[pi]) rLbl = 'Author & Writer';
+        else if (personHasBook[pi]) rLbl = 'Author';
         peopleIndex.push({
           id: pi,
           type: 'person',
@@ -302,7 +395,8 @@ window.MOVIE = window.MOVIE || {};
       if (studioCount[sti] >= 3) {
         var stRole = 'Studio';
         if (TV_NETWORKS.has(studios[sti])) stRole = 'Network';
-        else if (studioHasBook[sti] && !studioHasScreen[sti]) stRole = 'Publisher';
+        else if (studioHasGame[sti] && !studioHasScreen[sti] && !studioHasBook[sti]) stRole = 'Game Publisher';
+        else if (studioHasBook[sti] && !studioHasScreen[sti] && !studioHasGame[sti]) stRole = 'Publisher';
         studioIndex.push({
           id: sti,
           type: 'studio',
@@ -317,7 +411,7 @@ window.MOVIE = window.MOVIE || {};
     studioIndex.sort(function (a, b) { return b.score - a.score; });
 
     var starterIds = raw.starterIds || [];
-    var starterIdsByMedia = { movie: [], tv: [], book: [] };
+    var starterIdsByMedia = { movie: [], tv: [], book: [], game: [] };
     for (var si2 = 0; si2 < starterIds.length; si2++) {
       var sm = byId[starterIds[si2]];
       if (sm && starterIdsByMedia[sm.media]) starterIdsByMedia[sm.media].push(sm.id);
@@ -329,6 +423,7 @@ window.MOVIE = window.MOVIE || {};
       movieCount: movieCount,
       showCount: showCount,
       bookCount: bookCount,
+      gameCount: gameCount,
       movies: movies,
       byId: byId,
       byTc: byTc,
@@ -338,6 +433,7 @@ window.MOVIE = window.MOVIE || {};
       keywords: keywords,
       moods: moods,
       kwIdf: kwIdf,
+      providers: providers,
       peopleIndex: peopleIndex,
       studioIndex: studioIndex,
       starterIds: starterIds,
@@ -351,12 +447,18 @@ window.MOVIE = window.MOVIE || {};
 
   function mediaLabel(m) {
     if (!m) return 'Title';
+    if (m.isGame) return 'Game';
     if (m.isBook) return 'Book';
     if (m.isTv) return m.tvKind === 2 ? 'Miniseries' : 'Show';
     return 'Film';
   }
 
   function adaptationReasonText(source, target) {
+    if (source.isGame && target.isMovie) return 'Film adaptation of ' + source.t;
+    if (source.isGame && target.isTv) return 'TV adaptation of ' + source.t;
+    if (source.isGame && target.isBook) return 'Book universe behind ' + source.t;
+    if (source.isBook && target.isGame) return 'Video game in the ' + source.t + ' world';
+    if ((source.isMovie || source.isTv) && target.isGame) return 'Game in the ' + source.t + ' universe';
     if (source.isBook && target.isMovie) return 'Film adaptation of ' + source.t;
     if (source.isBook && target.isTv) return 'TV adaptation of ' + source.t;
     if (source.isMovie && target.isBook) return 'Book behind ' + source.t;
@@ -476,7 +578,7 @@ window.MOVIE = window.MOVIE || {};
 
     /* Compute user's personal mean rating so a generous rater (avg 4.4) vs strict rater (avg 3.2) both calibrate! */
     var ratingSum = 0;
-    var seenByMedia = { movie: 0, tv: 0, book: 0 };
+    var seenByMedia = { movie: 0, tv: 0, book: 0, game: 0 };
     for (var ri = 0; ri < seenEntries.length; ri++) {
       var sm0 = catalog.byId[Number(seenEntries[ri])];
       if (sm0 && seenByMedia[sm0.media] !== undefined) seenByMedia[sm0.media]++;
@@ -529,7 +631,7 @@ window.MOVIE = window.MOVIE || {};
         }
       }
 
-      /* 4. Creative Graph (directors, authors, creators, writers, composers, cast, studios/networks/publishers) */
+      /* 4. Creative Graph (directors, authors, developers, creators, writers, composers, cast, studios/networks/publishers) */
       var pplVal = valence > 0 ? valence : (valence * 0.45);
       for (var di = 0; di < m.d.length; di++) addMapWeight(personWeights, m.d[di], pplVal * 1.25 * dirMult);
       for (var wi = 0; wi < m.w.length; wi++) addMapWeight(personWeights, m.w[wi], pplVal * 0.85 * wrMult);
@@ -572,7 +674,7 @@ window.MOVIE = window.MOVIE || {};
       }
     }
 
-    /* Ingest seen Movies, Shows & Books (cross-media pulls from all 3 sections by default!) */
+    /* Ingest seen Movies, Shows, Books & Games (cross-media pulls from all 4 sections by default!) */
     for (var i = 0; i < seenEntries.length; i++) {
       var id = Number(seenEntries[i]);
       var rec = profile.seen[seenEntries[i]];
@@ -588,12 +690,12 @@ window.MOVIE = window.MOVIE || {};
       } else {
         val = -Math.pow((userMean - r) / Math.max(0.8, userMean - 0.5), 0.9) * 0.95;
       }
-      /* Same-medium ratings carry 1.0x weight; cross-media ratings carry strong 0.82x weight so all 3 sections pull meaningfully from each other! */
+      /* Same-medium ratings carry 1.0x weight; cross-media ratings carry strong 0.82x weight so all 4 sections pull meaningfully from each other! */
       var crossMult = (targetFmt !== 'all' && m.media !== targetFmt) ? 0.82 : 1.0;
       ingestMovie(m, val * crossMult, rec.likes, rec.dislikes, false, r);
     }
 
-    /* Ingest active "Looking for something like..." seed titles (works seamlessly across Movies, Shows & Books!) */
+    /* Ingest active "Looking for something like..." seed titles (works seamlessly across Movies, Shows, Books & Games!) */
     var seeds = (filters && filters.seeds) || [];
     for (var s = 0; s < seeds.length; s++) {
       var sm = catalog.byId[seeds[s]];
@@ -673,7 +775,7 @@ window.MOVIE = window.MOVIE || {};
   }
 
   /**
-   * Main recommendation entry point: scores, filters, explains, and diversifies top titles across Movies, Shows & Books!
+   * Main recommendation entry point: scores, filters, explains, and diversifies top titles across Movies, Shows, Books & Games!
    */
   function recommend(catalog, profile, filters, limit) {
     filters = filters || {};
@@ -687,6 +789,8 @@ window.MOVIE = window.MOVIE || {};
     var excGenres = new Set(filters.excludeGenres || []);
     var selMoods = new Set(filters.moods || []);
     var selMpaa = new Set(filters.mpaa || []);
+    var selStreams = Array.isArray(filters.streamServices) ? filters.streamServices : [];
+    var hasStreamFilter = selStreams.length > 0;
     var reqPeople = filters.people || []; /* array of { type: 'person'|'studio', id, name } */
     var reqPersonIds = new Set();
     var reqStudioIds = new Set();
@@ -698,11 +802,13 @@ window.MOVIE = window.MOVIE || {};
     var minRating = Number(filters.minRating) || 0;
     var yearMin = Number(filters.yearMin) || 1920;
     var yearMax = Number(filters.yearMax) || 2026;
-    var formatFilter = filters.format || 'movie'; /* 'movie' | 'tv' | 'book' | 'all' */
+    var formatFilter = filters.format || 'movie'; /* 'movie' | 'tv' | 'book' | 'game' | 'all' */
     var seasonsFilter = filters.seasons || 'any'; /* 'any' | 'mini' | 'short' | 'long' */
     var finishedOnly = !!filters.finishedOnly;
     var bookSeries = filters.bookSeries || 'any'; /* 'any' | 'standalone' | 'series' */
     var bookCategory = filters.bookCategory || 'any'; /* 'any' | 'fiction' | 'nonfiction' */
+    var gamePlatform = filters.gamePlatform || 'any'; /* 'any' | 'pc' | 'ps' | 'xbox' | 'switch' */
+    var gameMode = filters.gameMode || 'any'; /* 'any' | 'solo' | 'coop' | 'mp' */
     var runtimeMode = filters.runtime || 'any';
     var langFilter = filters.language || 'any';
     var discovery = typeof filters.discovery === 'number' ? filters.discovery : 45; /* 0..100 */
@@ -710,6 +816,18 @@ window.MOVIE = window.MOVIE || {};
     var includeSeen = !!filters.includeSeen;
     var profileSeed = Number(filters.profileSeed) || 0;
     var queryNorm = normStr(filters.quickSearch || '').trim();
+
+    var pfReqBit = 0;
+    if (gamePlatform === 'pc') pfReqBit = 1;
+    else if (gamePlatform === 'ps') pfReqBit = 2;
+    else if (gamePlatform === 'xbox') pfReqBit = 4;
+    else if (gamePlatform === 'switch') pfReqBit = 8;
+    else if (gamePlatform === 'mobile') pfReqBit = 16;
+
+    var gmReqBit = 0;
+    if (gameMode === 'solo') gmReqBit = 1;
+    else if (gameMode === 'coop') gmReqBit = 2;
+    else if (gameMode === 'mp') gmReqBit = 4;
 
     /* Mood ID indices for fast check */
     var selMoodIds = [];
@@ -728,13 +846,36 @@ window.MOVIE = window.MOVIE || {};
       if (formatFilter === 'movie' && !m.isMovie) continue;
       if (formatFilter === 'tv' && !m.isTv) continue;
       if (formatFilter === 'book' && !m.isBook) continue;
+      if (formatFilter === 'game' && !m.isGame) continue;
 
       if (watchlistOnly && !wlSet.has(m.id)) continue;
       if (!includeSeen && !watchlistOnly && profile.seen && profile.seen[String(m.id)]) continue;
       if (profile.dismissed && profile.dismissed[String(m.id)]) continue;
       if (seedSet.has(m.id)) continue;
 
-      /* Minimum rating: native 5-star for Books section, 10-point comparable for Movies/Shows/All */
+      /* Streaming Service Filter (strictly Free or Included with Subscription — NEVER Rent/Buy-only!) */
+      var matchedStreamLabel = '';
+      if (hasStreamFilter && (m.isMovie || m.isTv)) {
+        var streamHit = false;
+        for (var ss = 0; ss < selStreams.length; ss++) {
+          var wantSvc = selStreams[ss];
+          if (wantSvc === '__FREE__') {
+            if (m.hasFreeStream) {
+              streamHit = true;
+              matchedStreamLabel = 'Free on ' + m.streamFree[0];
+              break;
+            }
+          } else if (m.streamFreeSubSet && m.streamFreeSubSet.has(wantSvc)) {
+            streamHit = true;
+            var isFreeOnSvc = m.streamFree.indexOf(wantSvc) >= 0;
+            matchedStreamLabel = (isFreeOnSvc ? 'Free on ' : 'Included on ') + wantSvc;
+            break;
+          }
+        }
+        if (!streamHit) continue;
+      }
+
+      /* Minimum rating: native 5-star for Books section, 10-point comparable for Movies/Shows/Games/All */
       if (minRating > 0) {
         if (formatFilter === 'book') {
           if (m.ir < minRating) continue;
@@ -750,7 +891,13 @@ window.MOVIE = window.MOVIE || {};
       }
 
       /* Medium-specific length & structure filters */
-      if (m.isBook) {
+      if (m.isGame) {
+        if (pfReqBit && !(m.pfMask & pfReqBit)) continue;
+        if (gmReqBit && !(m.gmMask & gmReqBit)) continue;
+        if (runtimeMode === 'short' && (m.rt <= 0 || m.rt > 12)) continue;
+        if (runtimeMode === 'standard' && (m.rt < 11 || m.rt > 42)) continue;
+        if (runtimeMode === 'epic' && m.rt < 40) continue;
+      } else if (m.isBook) {
         if (bookSeries === 'standalone' && m.series) continue;
         if (bookSeries === 'series' && !m.series) continue;
         if (bookCategory === 'fiction' && m.isNonFiction) continue;
@@ -772,11 +919,13 @@ window.MOVIE = window.MOVIE || {};
         if (runtimeMode === 'epic' && m.rt < 135) continue;
       }
 
-      if (selMpaa.size > 0 && !m.isBook && !selMpaa.has(m.mpaa)) continue;
+      if (selMpaa.size > 0 && !m.isBook && !m.isGame && !selMpaa.has(m.mpaa)) continue;
 
-      if (langFilter === 'en' && m.lang !== 'en') continue;
-      else if (langFilter === 'intl' && m.lang === 'en') continue;
-      else if (langFilter !== 'any' && langFilter !== 'en' && langFilter !== 'intl' && m.lang !== langFilter) continue;
+      if (!m.isBook && !m.isGame) {
+        if (langFilter === 'en' && m.lang !== 'en') continue;
+        else if (langFilter === 'intl' && m.lang === 'en') continue;
+        else if (langFilter !== 'any' && langFilter !== 'en' && langFilter !== 'intl' && m.lang !== langFilter) continue;
+      }
 
       /* Excluded genres */
       if (excGenres.size > 0) {
@@ -796,11 +945,11 @@ window.MOVIE = window.MOVIE || {};
         if (incGenreHits === 0) continue;
       }
 
-      /* Required people / studios / networks / publishers */
+      /* Required people / studios / networks / publishers / game developers */
       var matchedEntities = [];
       if (hasReqEntities) {
-        var dirRoleLabel = m.isBook ? 'Written by' : (m.isTv ? 'Created by' : 'Directed by');
-        var stRoleLabel = m.isBook ? 'Published by' : (m.isTv ? 'On' : 'Studio');
+        var dirRoleLabel = m.isGame ? 'Developed by' : (m.isBook ? 'Written by' : (m.isTv ? 'Created by' : 'Directed by'));
+        var stRoleLabel = (m.isBook || m.isGame) ? 'Published by' : (m.isTv ? 'On' : 'Studio');
         for (var di = 0; di < m.d.length; di++) if (reqPersonIds.has(m.d[di])) matchedEntities.push({ role: dirRoleLabel, name: catalog.people[m.d[di]], w: 1.5 });
         for (var ci = 0; ci < m.c.length; ci++) if (reqPersonIds.has(m.c[ci])) matchedEntities.push({ role: 'Starring', name: catalog.people[m.c[ci]], w: 1.2 });
         for (var wi = 0; wi < m.w.length; wi++) if (reqPersonIds.has(m.w[wi])) matchedEntities.push({ role: 'Written by', name: catalog.people[m.w[wi]], w: 1.2 });
@@ -842,11 +991,11 @@ window.MOVIE = window.MOVIE || {};
       }
       var explicitGenreBoost = incGenres.size > 0 ? (incGenreHits / incGenres.size) * 0.24 : 0;
 
-      /* (D) Creative Collaboration Graph (shared across Authors, Writers, Directors, Creators, Cast, Networks, Publishers!) */
+      /* (D) Creative Collaboration Graph */
       var pplRaw = 0;
       var topPersonMatch = null;
       if (model.hasPersonalSignals) {
-        var dRole = m.isBook ? 'Written by' : (m.isTv ? 'Created by' : 'Directed by');
+        var dRole = m.isGame ? 'Developed by' : (m.isBook ? 'Written by' : (m.isTv ? 'Created by' : 'Directed by'));
         for (var d2 = 0; d2 < m.d.length; d2++) {
           var wd = model.personWeights.get(m.d[d2]) || 0;
           if (wd) {
@@ -926,7 +1075,7 @@ window.MOVIE = window.MOVIE || {};
         moodScore = ((ms / m.md.length) / model.maxAbsMood) * 0.35;
       }
 
-      /* (F) Pairwise Closest Loved Title / Active Seed Boost (works across Movies <-> Shows <-> Books!) */
+      /* (F) Pairwise Closest Loved Title / Active Seed Boost (works across Movies <-> Shows <-> Books <-> Games!) */
       var bestRef = null;
       var bestRefSim = 0;
       var seedSimAcc = 0;
@@ -952,7 +1101,7 @@ window.MOVIE = window.MOVIE || {};
 
       /* (G) Bayesian Quality + Continuous Crowd-Pleaser <-> Hidden Gem Discovery Dial */
       var votes = Math.max(1000, m.iv || 5000);
-      var logV = Math.log10(votes); /* 3.7 (5k) .. 6.8 (6M) */
+      var logV = Math.log10(votes);
       var popNorm = Math.max(0, Math.min(1, (logV - 3.7) / 2.6));
       var dRatio = discovery / 100.0;
       var gemCurve;
@@ -966,8 +1115,7 @@ window.MOVIE = window.MOVIE || {};
         var megaDamp = votes > 350000 ? Math.min(1.0, (logV - 5.54) / 0.85) : 0;
         gemCurve = (obscurity * qualityGate * 1.15 - popNorm * 0.55 - megaDamp * 0.75) * gemW;
       }
-      /* Normalize TV rating inflation gently ONLY when blending all media in 'all' mode */
-      var effBq = (formatFilter === 'all' && m.isTv) ? Math.max(0, m.bq - 0.04) : m.bq;
+      var effBq = (formatFilter === 'all' && (m.isTv || m.isGame)) ? Math.max(0, m.bq - 0.04) : m.bq;
       var qualScore = effBq + gemCurve;
 
       /* (H) Watchlist Bonus & Per-Profile Unique Discovery Spread (quality-gated so every visitor gets unique certified favorites!) */
@@ -977,7 +1125,7 @@ window.MOVIE = window.MOVIE || {};
         if (model.hasPersonalSignals) {
           personalSpread = hashMix(profileSeed, m.id) * 0.015;
         } else {
-          var eliteVotes = m.isBook ? 85000 : (m.isTv ? 45000 : 120000);
+          var eliteVotes = m.isGame ? 55000 : (m.isBook ? 85000 : (m.isTv ? 45000 : 120000));
           var eliteGate = (effBq >= 0.74 && m.iv >= eliteVotes) ? 1.0
             : (effBq >= 0.62 && m.iv >= 25000 ? 0.45 : 0.08);
           personalSpread = hashMix(profileSeed, m.id) * 0.28 * eliteGate;
@@ -1022,6 +1170,7 @@ window.MOVIE = window.MOVIE || {};
         qualScore: qualScore,
         bestRef: bestRef,
         linkInfo: linkInfo,
+        matchedStreamLabel: matchedStreamLabel,
         topPersonMatch: matchedEntities.length ? matchedEntities[0] : topPersonMatch,
         matchedEntities: matchedEntities,
         isWatchlisted: wlSet.has(m.id)
@@ -1030,7 +1179,7 @@ window.MOVIE = window.MOVIE || {};
 
     candidates.sort(function (a, b) { return b.score - a.score; });
 
-    /* 3. Gentle MMR Diversity Re-ranking in top pool (prevents 5 books by same author or 5 films by same director crowding #1–#5 unless requested) */
+    /* 3. Gentle MMR Diversity Re-ranking in top pool */
     var poolSize = Math.min(candidates.length, Math.max(limit * 3, 90));
     var picked = [];
     var dirUsed = new Map();
@@ -1075,6 +1224,9 @@ window.MOVIE = window.MOVIE || {};
       }
 
       var reasons = [];
+      if (c.matchedStreamLabel) {
+        reasons.push({ kind: 'stream', text: c.matchedStreamLabel });
+      }
       if (c.matchedEntities && c.matchedEntities.length > 0) {
         var me = c.matchedEntities[0];
         reasons.push({ kind: 'person', text: me.role + ' ' + me.name });
@@ -1107,7 +1259,9 @@ window.MOVIE = window.MOVIE || {};
           reasons.push({ kind: 'mood', text: 'Fits ' + mLabels.slice(0, 2).map(function (s) { return s.replace(/\b\w/g, function (ch) { return ch.toUpperCase(); }); }).join(' · ') });
         }
       }
-      var ratingText = m.isBook ? ('★ ' + m.ir.toFixed(2)) : ('IMDb ' + m.ir.toFixed(1));
+      var ratingText = m.isBook
+        ? ('★ ' + m.ir.toFixed(2))
+        : (m.isGame ? ('★ ' + m.ir.toFixed(1) + (m.mc ? (' · MC ' + m.mc) : '')) : ('IMDb ' + m.ir.toFixed(1)));
       if (discovery >= 65 && m.iv < 160000 && m.ir10 >= 7.3) {
         reasons.push({ kind: 'gem', text: 'Hidden Gem · ' + ratingText });
       } else if (reasons.length < 2 && m.ir10 >= 8.0) {
@@ -1126,10 +1280,11 @@ window.MOVIE = window.MOVIE || {};
       }
       topCraft.sort(function (a, b) { return b.val - a.val; });
 
+      var bd3Label = m.isGame ? 'Studio & Creators' : (m.isBook ? 'Author & Craft' : 'Cast & Filmmakers');
       var breakdown = [
         { label: 'Theme & Plot Fit', pct: Math.round(Math.max(18, Math.min(99, 48 + c.kwScore * 65 + c.seedScore * 30 + (c.linkInfo ? 18 : 0)))) },
-        { label: 'Craft & Feel',     pct: Math.round(Math.max(22, Math.min(99, 50 + c.aspScore * 55 + c.moodScore * 30))) },
-        { label: m.isBook ? 'Author & Craft' : 'Cast & Filmmakers', pct: Math.round(Math.max(15, Math.min(99, 36 + c.pplScore * 60 + (c.matchedEntities.length ? 35 : 0)))) },
+        { label: m.isGame ? 'Gameplay & Feel' : 'Craft & Feel', pct: Math.round(Math.max(22, Math.min(99, 50 + c.aspScore * 55 + c.moodScore * 30))) },
+        { label: bd3Label, pct: Math.round(Math.max(15, Math.min(99, 36 + c.pplScore * 60 + (c.matchedEntities.length ? 35 : 0)))) },
         { label: 'Critical Acclaim', pct: Math.round(Math.max(25, Math.min(99, m.ir10 * 10.5))) }
       ];
 
@@ -1180,13 +1335,14 @@ window.MOVIE = window.MOVIE || {};
 
     var seenKeys = Object.keys(profile.seen || {});
     var avgRating = 0;
-    var seenMovies = 0, seenShows = 0, seenBooks = 0;
+    var seenMovies = 0, seenShows = 0, seenBooks = 0, seenGames = 0;
     if (seenKeys.length) {
       var s = 0;
       for (var i = 0; i < seenKeys.length; i++) {
         var m = catalog.byId[Number(seenKeys[i])];
         if (m) {
-          if (m.isBook) seenBooks++;
+          if (m.isGame) seenGames++;
+          else if (m.isBook) seenBooks++;
           else if (m.isTv) seenShows++;
           else seenMovies++;
         }
@@ -1200,6 +1356,7 @@ window.MOVIE = window.MOVIE || {};
       seenMovies: seenMovies,
       seenShows: seenShows,
       seenBooks: seenBooks,
+      seenGames: seenGames,
       avgRating: avgRating,
       topGenres: topGenres.slice(0, 6),
       topAspects: topAspects.slice(0, 6),

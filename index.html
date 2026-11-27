@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>recommend</title>
-  <meta name="description" content="Three connected sections — Movies, Shows, and Books — powered by one cross-media recommendation engine. Rate films, TV series, or books you've loved and discover what to watch or read next across 12,000+ real titles through 2026.">
+  <meta name="description" content="Four connected sections — Movies, Shows, Books, and Video Games — powered by one cross-media recommendation engine with live US streaming availability (Free, Included with Subscription, and Rent/Buy).">
   <meta property="og:title" content="recommend">
-  <meta property="og:description" content="Connected Movies, Shows &amp; Books recommendation engine across 12,000+ real titles through 2026 with shared Taste DNA, aspect-weighted ratings, and cross-media adaptation links.">
+  <meta property="og:description" content="Connected Movies, Shows, Books &amp; Video Games recommendation engine across 14,500+ real titles through 2026 with shared Taste DNA, US streaming availability, and cross-media adaptation links.">
   <meta property="og:type" content="website">
   <meta name="theme-color" content="#0e0d0b">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23151310'/%3E%3Crect x='10' y='14' width='44' height='36' rx='5' fill='none' stroke='%23e09f3e' stroke-width='3'/%3E%3Cpath d='M27 24l14 8-14 8V24z' fill='%23f5efe6'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
   <div class="film-grain" aria-hidden="true"></div>
@@ -34,7 +34,7 @@
         <svg class="search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <circle cx="9" cy="9" r="6"/><path d="M13.8 13.8L17.5 17.5" stroke-linecap="round"/>
         </svg>
-        <input type="search" id="omni-search" class="omni-input" placeholder="Search movies, shows, books, directors, authors, HBO…" autocomplete="off" aria-label="Search movies, TV shows, books, directors, authors, actors, networks, or publishers">
+        <input type="search" id="omni-search" class="omni-input" placeholder="Search movies, shows, books, games, studios, Nintendo…" autocomplete="off" aria-label="Search movies, TV shows, books, video games, directors, authors, developers, or networks">
         <kbd class="kbd-hint" aria-hidden="true">/</kbd>
         <div class="omni-dropdown" id="omni-dropdown" hidden></div>
       </div>
@@ -75,16 +75,16 @@
   <!-- Loading Overlay -->
   <div class="boot-loader" id="boot-loader" role="status" aria-live="polite">
     <div class="boot-spinner"></div>
-    <p id="boot-loader-text">Loading movies, shows &amp; books archive…</p>
+    <p id="boot-loader-text">Loading movies, shows, books &amp; games archive…</p>
   </div>
 
   <!-- Main Workspace -->
   <main class="app-shell" id="app-shell">
-    <!-- ==================== VIEW 1: DISCOVER (MOVIES · SHOWS · BOOKS) ==================== -->
-    <section class="view active" id="view-discover" aria-label="Movies, Shows, and Books recommendations">
-      <!-- Dedicated 3-Section Medium Deck + Live Cross-Media Taste Pulse -->
+    <!-- ==================== VIEW 1: DISCOVER (MOVIES · SHOWS · BOOKS · GAMES) ==================== -->
+    <section class="view active" id="view-discover" aria-label="Movies, Shows, Books, and Video Games recommendations">
+      <!-- Dedicated 4-Section Medium Deck + Live Cross-Media Taste Pulse -->
       <div class="medium-deck" id="medium-deck">
-        <div class="medium-tabs" id="medium-tabs" role="tablist" aria-label="Choose section: Movies, Shows, or Books">
+        <div class="medium-tabs" id="medium-tabs" role="tablist" aria-label="Choose section: Movies, Shows, Books, or Games">
           <button type="button" class="medium-tab active" data-fmt="movie" role="tab" aria-selected="true">
             <svg class="m-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
               <rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M6.5 4v12M13.5 4v12M2.5 8h4M2.5 12h4M13.5 8h4M13.5 12h4"/>
@@ -106,14 +106,24 @@
             <span class="m-lbl">Books</span>
             <span class="m-cnt" id="sec-count-book">—</span>
           </button>
-          <button type="button" class="medium-tab all-pill" data-fmt="all" role="tab" aria-selected="false" title="Blend Movies, Shows, and Books together">
-            <span class="m-lbl">All Three</span>
+          <button type="button" class="medium-tab" data-fmt="game" role="tab" aria-selected="false">
+            <svg class="m-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M5.5 6.5h9a3.5 3.5 0 0 1 3.4 4.3l-.7 3a2.2 2.2 0 0 1-3.7 1l-1.5-1.5H8l-1.5 1.5a2.2 2.2 0 0 1-3.7-1l-.7-3A3.5 3.5 0 0 1 5.5 6.5z" stroke-linejoin="round"/>
+              <path d="M6.5 9.2v2.6M5.2 10.5h2.6" stroke-linecap="round"/>
+              <circle cx="13.2" cy="9.7" r="0.8" fill="currentColor" stroke="none"/>
+              <circle cx="15" cy="11.2" r="0.8" fill="currentColor" stroke="none"/>
+            </svg>
+            <span class="m-lbl">Games</span>
+            <span class="m-cnt" id="sec-count-game">—</span>
+          </button>
+          <button type="button" class="medium-tab all-pill" data-fmt="all" role="tab" aria-selected="false" title="Blend Movies, Shows, Books, and Video Games together">
+            <span class="m-lbl">All Four</span>
           </button>
         </div>
 
-        <button type="button" class="cross-pulse" id="cross-media-pulse" title="Movies, Shows, and Books share one Taste DNA — click to inspect your Taste DNA">
+        <button type="button" class="cross-pulse" id="cross-media-pulse" title="Movies, Shows, Books & Games share one Taste DNA — click to inspect your Taste DNA">
           <span class="pulse-dot" aria-hidden="true"></span>
-          <span id="cross-pulse-text">Connected taste engine · Movies, Shows &amp; Books learn from each other</span>
+          <span id="cross-pulse-text">Connected taste engine · Movies, Shows, Books &amp; Games learn from each other</span>
         </button>
       </div>
 
@@ -151,6 +161,7 @@
                 <button type="button" class="pill-btn active" data-fmt="movie">Movies</button>
                 <button type="button" class="pill-btn" data-fmt="tv">Shows</button>
                 <button type="button" class="pill-btn" data-fmt="book">Books</button>
+                <button type="button" class="pill-btn" data-fmt="game">Games</button>
                 <button type="button" class="pill-btn" data-fmt="all">All</button>
               </div>
 
@@ -193,28 +204,60 @@
                   <button type="button" class="pill-btn" data-bc="nonfiction">Non-Fiction</button>
                 </div>
               </div>
+
+              <!-- Video Games specific controls -->
+              <div id="game-filters-block" hidden>
+                <div class="fg-head sub-head">
+                  <span class="fg-label">Platform</span>
+                </div>
+                <div class="seg-row" id="game-platform-seg">
+                  <button type="button" class="pill-btn active" data-pf="any">Any</button>
+                  <button type="button" class="pill-btn" data-pf="pc">PC</button>
+                  <button type="button" class="pill-btn" data-pf="ps">PlayStation</button>
+                  <button type="button" class="pill-btn" data-pf="xbox">Xbox</button>
+                  <button type="button" class="pill-btn" data-pf="switch">Switch</button>
+                </div>
+                <div class="fg-head sub-head">
+                  <span class="fg-label">Play Mode</span>
+                </div>
+                <div class="seg-row" id="game-mode-seg">
+                  <button type="button" class="pill-btn active" data-gm="any">Any</button>
+                  <button type="button" class="pill-btn" data-gm="solo">Solo</button>
+                  <button type="button" class="pill-btn" data-gm="coop">Co-op</button>
+                  <button type="button" class="pill-btn" data-gm="mp">Multiplayer</button>
+                </div>
+              </div>
             </div>
 
-            <!-- 1. Looking for similar to (Seed ANY Movie, Show, or Book!) -->
+            <!-- 0B. Streaming Services (Movies & Shows — strictly Free or Included with Subscription!) -->
+            <div class="filter-group" id="stream-filters-block">
+              <div class="fg-head">
+                <span class="fg-label">Watch On (US)</span>
+                <span class="fg-hint">Free &amp; Included only</span>
+              </div>
+              <div class="chip-grid compact" id="stream-chips"></div>
+            </div>
+
+            <!-- 1. Looking for similar to (Seed ANY Movie, Show, Book, or Game!) -->
             <div class="filter-group">
               <div class="fg-head">
                 <label class="fg-label" for="seed-input">Looking for something like…</label>
                 <span class="fg-hint">Any medium</span>
               </div>
               <div class="typeahead-box">
-                <input type="search" id="seed-input" class="field-input" placeholder="e.g. Interstellar, Severance, Dune, Project Hail Mary" autocomplete="off">
+                <input type="search" id="seed-input" class="field-input" placeholder="e.g. Interstellar, Severance, Dune, Elden Ring" autocomplete="off">
                 <div class="typeahead-menu" id="seed-menu" hidden></div>
               </div>
               <div class="token-list" id="seed-tokens"></div>
             </div>
 
-            <!-- 2. People, Authors, Studios, Networks & Publishers -->
+            <!-- 2. People, Authors, Developers, Studios, Networks & Publishers -->
             <div class="filter-group">
               <div class="fg-head">
                 <label class="fg-label" id="people-label" for="people-input">Directors, Actors &amp; Studios</label>
               </div>
               <div class="typeahead-box">
-                <input type="search" id="people-input" class="field-input" placeholder="Nolan, Brandon Sanderson, HBO, A24, Tor…" autocomplete="off">
+                <input type="search" id="people-input" class="field-input" placeholder="Nolan, Sanderson, FromSoftware, HBO, Nintendo…" autocomplete="off">
                 <div class="typeahead-menu" id="people-menu" hidden></div>
               </div>
               <div class="token-list" id="people-tokens"></div>
@@ -241,7 +284,7 @@
             <div class="filter-group">
               <div class="fg-head">
                 <span class="fg-label">Prioritize Craft</span>
-                <span class="fg-hint">Shared across all 3</span>
+                <span class="fg-hint">Shared across all 4</span>
               </div>
               <div class="chip-grid compact" id="aspect-chips"></div>
             </div>
@@ -331,7 +374,7 @@
               </div>
 
               <label class="switch-row" for="toggle-cross-media">
-                <span>Pull taste across Movies, Shows &amp; Books</span>
+                <span>Pull taste across Movies, Shows, Books &amp; Games</span>
                 <span class="switch">
                   <input type="checkbox" id="toggle-cross-media" checked>
                   <span class="switch-track"></span>
@@ -362,7 +405,7 @@
             <div class="cal-head">
               <div>
                 <h2 class="cal-title">Calibrate your taste in 10 seconds</h2>
-                <p class="cal-sub">Rate movies, shows, or books you've loved (or click a cover to tag <em>what</em> stood out). Every rating updates all three sections live.</p>
+                <p class="cal-sub">Rate movies, shows, books, or games you've loved (or click a cover to tag <em>what</em> stood out). Every rating updates all four sections live.</p>
               </div>
               <button type="button" class="text-btn" id="btn-hide-cal">Hide</button>
             </div>
@@ -383,6 +426,7 @@
                 <button type="button" class="qf-btn active" data-fmt="movie">Movies</button>
                 <button type="button" class="qf-btn" data-fmt="tv">Shows</button>
                 <button type="button" class="qf-btn" data-fmt="book">Books</button>
+                <button type="button" class="qf-btn" data-fmt="game">Games</button>
                 <button type="button" class="qf-btn" data-fmt="all">All</button>
               </div>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-results-shuffle" title="Roll a fresh unique set of top picks for your profile">
@@ -401,7 +445,7 @@
           </div>
           <div class="empty-state" id="rec-empty" hidden>
             <h3>No titles match all of those constraints</h3>
-            <p>Try widening the release era, switching sections, lowering the minimum rating, or clearing a genre or creator filter.</p>
+            <p>Try widening the release era, switching sections, clearing a streaming or platform filter, or lowering the minimum rating.</p>
             <button type="button" class="btn btn-primary" id="btn-empty-reset">Reset All Filters</button>
           </div>
         </div>
@@ -409,12 +453,12 @@
     </section>
 
     <!-- ==================== VIEW 2: MY RATINGS & CROSS-MEDIA TASTE DNA ==================== -->
-    <section class="view" id="view-profile" aria-label="My rated movies, shows, and books and Taste DNA" hidden>
+    <section class="view" id="view-profile" aria-label="My rated movies, shows, books, and games and Taste DNA" hidden>
       <div class="page-wrap">
         <div class="page-head">
           <div>
             <h2 class="page-title" id="profile-view-heading">My Cross-Media Taste DNA</h2>
-            <p class="page-sub">Movies, TV shows, and books you rate all feed your personal taste profile — private to your browser, with multi-person switching and shareable profile links.</p>
+            <p class="page-sub">Movies, TV shows, books, and video games you rate all feed your personal taste profile — private to your browser, with multi-person switching and shareable links.</p>
           </div>
           <div class="page-actions">
             <button type="button" class="btn btn-primary btn-sm" id="btn-profile-share-link">Copy My Profile Link</button>
@@ -424,10 +468,10 @@
           </div>
         </div>
 
-        <!-- Log ANY movie, show, or book right from here -->
+        <!-- Log ANY movie, show, book, or game right from here -->
         <div class="profile-log-bar">
           <div class="typeahead-box grow">
-            <input type="search" id="profile-add-input" class="field-input lg" placeholder="Log any movie, TV show, or book you've watched or read (e.g. Interstellar, Severance, Project Hail Mary, Dune)…" autocomplete="off">
+            <input type="search" id="profile-add-input" class="field-input lg" placeholder="Log any movie, TV show, book, or video game (e.g. Interstellar, Severance, Dune, Elden Ring, Hades)…" autocomplete="off">
             <div class="typeahead-menu" id="profile-add-menu" hidden></div>
           </div>
         </div>
@@ -437,7 +481,7 @@
 
         <!-- Rated Titles Grid -->
         <div class="section-bar">
-          <h3 class="section-heading">Your Rated Movies, Shows &amp; Books</h3>
+          <h3 class="section-heading">Your Rated Movies, Shows, Books &amp; Games</h3>
           <select id="profile-sort" class="field-select compact-select" aria-label="Sort rated titles">
             <option value="recent">Recently Logged</option>
             <option value="rating-desc">Highest Rated First</option>
@@ -449,13 +493,13 @@
       </div>
     </section>
 
-    <!-- ==================== VIEW 3: SAVED LIST (WATCHLIST & READING LIST) ==================== -->
-    <section class="view" id="view-watchlist" aria-label="My saved watchlist and reading list" hidden>
+    <!-- ==================== VIEW 3: SAVED LIST (WATCH, READ & PLAY LATER) ==================== -->
+    <section class="view" id="view-watchlist" aria-label="My saved watchlist, reading list, and backlog" hidden>
       <div class="page-wrap">
         <div class="page-head">
           <div>
-            <h2 class="page-title">Saved List — Watch &amp; Read Later</h2>
-            <p class="page-sub">Movies, shows, and books saved here gently guide your Taste DNA — or let the engine rank your Saved List to pick the best one for right now.</p>
+            <h2 class="page-title">Saved List — Watch, Read &amp; Play Later</h2>
+            <p class="page-sub">Movies, shows, books, and games saved here gently guide your Taste DNA — or let the engine rank your Saved List to pick the best one for right now.</p>
           </div>
           <div class="page-actions">
             <button type="button" class="btn btn-primary" id="btn-rank-watchlist">Pick Best From Saved List Tonight</button>
@@ -464,28 +508,29 @@
         <div class="movie-grid" id="watchlist-grid"></div>
         <div class="empty-state" id="watchlist-empty" hidden>
           <h3>Your Saved List is empty</h3>
-          <p>Click <strong>+ List</strong> on any movie, TV show, or book to save titles you want to watch or read later.</p>
+          <p>Click <strong>+ List</strong> on any movie, TV show, book, or game to save titles for later.</p>
         </div>
       </div>
     </section>
 
     <!-- ==================== VIEW 4: BROWSE ARCHIVE ==================== -->
-    <section class="view" id="view-browse" aria-label="Browse complete movies, shows, and books archive" hidden>
+    <section class="view" id="view-browse" aria-label="Browse complete movies, shows, books, and games archive" hidden>
       <div class="page-wrap">
         <div class="page-head">
           <div>
-            <h2 class="page-title">Explore Movies, Shows &amp; Books Archive</h2>
-            <p class="page-sub" id="browse-sub">Browse, search, and log movies, TV series, and books across decades through 2026.</p>
+            <h2 class="page-title">Explore Movies, Shows, Books &amp; Games Archive</h2>
+            <p class="page-sub" id="browse-sub">Browse, search, and log movies, TV series, books, and video games across decades through 2026.</p>
           </div>
         </div>
 
         <div class="browse-controls">
-          <input type="search" id="browse-search" class="field-input grow" placeholder="Filter by title, series, director, creator, author, actor, network, or publisher…">
+          <input type="search" id="browse-search" class="field-input grow" placeholder="Filter by title, director, author, developer, studio, network, or publisher…">
           <select id="browse-format" class="field-select compact-select" aria-label="Filter by section">
-            <option value="all">All (Movies, Shows &amp; Books)</option>
+            <option value="all">All (Movies, Shows, Books &amp; Games)</option>
             <option value="movie">Movies Only</option>
             <option value="tv">Shows Only</option>
             <option value="book">Books Only</option>
+            <option value="game">Video Games Only</option>
           </select>
           <select id="browse-genre" class="field-select compact-select" aria-label="Filter by genre">
             <option value="">All Genres</option>
@@ -547,11 +592,11 @@
 
       <div class="rate-section">
         <label class="fg-label" for="rm-note">Quick Note (optional)</label>
-        <input type="text" id="rm-note" class="field-input" maxlength="200" placeholder="e.g. Incredible ending, rich worldbuilding, unforgettable twist">
+        <input type="text" id="rm-note" class="field-input" maxlength="200" placeholder="e.g. Incredible combat, rich worldbuilding, unforgettable twist">
       </div>
 
       <div class="rate-actions">
-        <button type="button" class="btn btn-primary" id="rm-save">Save &amp; Update All 3 Sections</button>
+        <button type="button" class="btn btn-primary" id="rm-save">Save &amp; Update All 4 Sections</button>
         <button type="button" class="btn btn-ghost danger" id="rm-remove" hidden>Remove Rating</button>
       </div>
     </div>
@@ -560,8 +605,8 @@
   <!-- Toast feedback -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/store.js?v=4"></script>
-  <script src="js/recommender.js?v=4"></script>
-  <script src="js/app.js?v=4"></script>
+  <script src="js/store.js?v=5"></script>
+  <script src="js/recommender.js?v=5"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>
